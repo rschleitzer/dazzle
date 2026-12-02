@@ -20,8 +20,8 @@
 #
 # What it does:
 #   1. stamps the version: `dazzle -v` of a released program says
-#      "<version> <day> <commit>" (one line of programs/dazzle.scaly, put back at
-#      the end)
+#      "<version> <day> <commit>" (one line of dazzle/Cli.scaly, the command
+#      line of the package, put back at the end)
 #   2. builds dazzle and onsgmls instrumented (`scaly build --pgo-train`)
 #   3. trains it on what the Scaly repository itself runs: ./mkp (the parser
 #      and syntax generators, the literate tests) and the specification as HTML
@@ -89,14 +89,16 @@ NAME="dazzle-$STAMP-$SYSTEM"
 W="$(mktemp -d)"
 V="$(tools/version.sh dazzle)"
 PROGRAM="packages/dazzle/$V/programs/dazzle.scaly"
-cp "$PROGRAM" "$W/dazzle.scaly.kept"
-trap 'cp "$W/dazzle.scaly.kept" "$ROOT/$PROGRAM"; rm -rf "$W"' EXIT
+# the version line: in the command line, a module of the package
+STAMPED="packages/dazzle/$V/dazzle/Cli.scaly"
+cp "$STAMPED" "$W/Cli.scaly.kept"
+trap 'cp "$W/Cli.scaly.kept" "$ROOT/$STAMPED"; rm -rf "$W"' EXIT
 
 echo "release: $NAME"
 
 # 1. the stamp
-grep -q "^    StringC(\"$V\")\$" "$PROGRAM" || { echo "release: FAIL — the version line of $PROGRAM is not where it was"; exit 1; }
-sed "s|^    StringC(\"$V\")\$|    StringC(\"$V $DAY $COMMIT\")|" "$W/dazzle.scaly.kept" > "$PROGRAM"
+grep -q "^    StringC(\"$V\")\$" "$STAMPED" || { echo "release: FAIL — the version line of $STAMPED is not where it was"; exit 1; }
+sed "s|^    StringC(\"$V\")\$|    StringC(\"$V $DAY $COMMIT\")|" "$W/Cli.scaly.kept" > "$STAMPED"
 
 export SCALY_CACHE="$W/cache"
 
