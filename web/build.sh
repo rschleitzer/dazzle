@@ -58,11 +58,17 @@ mkdir -p "$OUT" || exit 1
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 # the tool's C compiler: the wasi-sdk's clang over its sysroot
-printf '#!/bin/sh\nexec "%s/bin/clang" --sysroot="%s/share/wasi-sysroot" "$@"\n' "$wasi" "$wasi" > "$TMP/cc"
-chmod 755 "$TMP/cc"
+# On Windows the clang itself: the tool starts the C compiler through
+# cmd.exe, which runs no shell script, and the clang.cfg beside it names
+# the same sysroot (the short spelling survives a space in the path)
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) WASI_CC=$(cygpath -ms "$wasi/bin/clang.exe") ;;
+  *) printf '#!/bin/sh\nexec "%s/bin/clang" --sysroot="%s/share/wasi-sysroot" "$@"\n' "$wasi" "$wasi" > "$TMP/cc"
+     chmod 755 "$TMP/cc"; WASI_CC="$TMP/cc" ;;
+esac
 
 src="packages/$package/$(tools/version.sh $package)/programs/$PROGRAM.scaly"
-if ! SCALY_CC="$TMP/cc" "$SCALY" build --target wasm32-wasip1 --release "$src" -o "$OUT/$PROGRAM.wasm" > "$TMP/build.log" 2>&1; then
+if ! SCALY_CC="$WASI_CC" "$SCALY" build --target wasm32-wasip1 --release "$src" -o "$OUT/$PROGRAM.wasm" > "$TMP/build.log" 2>&1; then
   echo "$PROGRAM (wasm): FAIL (build)"; tail -8 "$TMP/build.log"; exit 1
 fi
 cp "$web/wasi.mjs" "$web/run.mjs" "$OUT/" || exit 1
@@ -73,7 +79,7 @@ if [ "$PROGRAM" = dazzle ]; then
   if [ ! -f "$web/library.mjs" ]; then
     echo "dazzle (wasm): FAIL — no web/library.mjs in the standard library of $home (a Scaly that builds libraries: scaly build --library)"; exit 1
   fi
-  if ! SCALY_CC="$TMP/cc" "$SCALY" build --target wasm32-wasip1 --library --release web/engine.scaly -o "$OUT/engine.wasm" > "$TMP/engine.log" 2>&1; then
+  if ! SCALY_CC="$WASI_CC" "$SCALY" build --target wasm32-wasip1 --library --release web/engine.scaly -o "$OUT/engine.wasm" > "$TMP/engine.log" 2>&1; then
     echo "dazzle (wasm): FAIL (build of the library)"; tail -8 "$TMP/engine.log"; exit 1
   fi
   cp "$web/library.mjs" "$HERE/engine.mjs" "$OUT/" || exit 1
