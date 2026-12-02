@@ -48,6 +48,18 @@
 #
 #   tools/oracle/compare.py tests/dazzle/pdf/oracle/lines.xml tests/dazzle/pdf/oracle/lines.dsl
 #
+# Two of them go beyond what Dazzle.Pdf sets: pagemodel, whose line at the
+# top of a page of another width is broken for that width (Dazzle.Pdf breaks
+# it for the page before), and regions -- page models with several regions,
+# the ports of the page sequence that fill them and decoration areas
+# (ISO/IEC 10179 12.6.4.1, 12.5.3), which Dazzle.Pdf does not have.
+#
+# told/: stylesheets over told/doc.xml that are not set as they stand -- a
+# port with more than the regions that take it hold, content higher than its
+# region, a decoration area that is not one inline area, page models that
+# are not well made -- each with what is said of it and the exit code
+# against its golden (lazy: nothing is said).
+#
 # canvas: both again with -t canvas, the same pages as a page description
 # (JSON) a canvas draws, byte-diffed against its own golden -- and held
 # against the PDF of the same run: as many pages, and one text operation for
@@ -152,6 +164,24 @@ for doc in "$HERE"/oracle/*.xml; do
     fi
   elif [ "$(cat "$WORK/$name.locations.json")" != "{}" ]; then
     echo "dazzle-pdf: FAIL oracle/$name (locations without a golden)"; exit 1
+  fi
+done
+
+# what is told of a stylesheet that is not set as it stands: the messages,
+# the program's name taken off, and the exit code
+for dsl in "$HERE"/told/*.dsl; do
+  name=$(basename "$dsl" .dsl)
+  ( cd "$HERE/told" && DAZZLE_FONTS= SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
+      "$OUT" -t canvas -o "$WORK/told-$name.json" -d "$name.dsl" \
+      "$ROOT/upstream/pubtext/xml.dcl" doc.xml 2> "$WORK/told-$name.err" )
+  rc=$?
+  { echo "exit $rc"; sed 's/^[^:]*:/PROG:/' "$WORK/told-$name.err"; } > "$WORK/told-$name.told"
+  if [ "${BLESS:-}" = 1 ]; then
+    cp "$WORK/told-$name.told" "$HERE/told/$name.expected"
+  fi
+  if ! cmp -s "$HERE/told/$name.expected" "$WORK/told-$name.told"; then
+    echo "dazzle-pdf: FAIL told/$name"
+    diff "$HERE/told/$name.expected" "$WORK/told-$name.told" | head -10; exit 1
   fi
 done
 
