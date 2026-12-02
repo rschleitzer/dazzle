@@ -48,11 +48,14 @@
 #
 #   tools/oracle/compare.py tests/dazzle/pdf/oracle/lines.xml tests/dazzle/pdf/oracle/lines.dsl
 #
-# Two of them go beyond what Dazzle.Pdf sets: pagemodel, whose line at the
+# Some of them go beyond what Dazzle.Pdf sets: pagemodel, whose line at the
 # top of a page of another width is broken for that width (Dazzle.Pdf breaks
-# it for the page before), and regions -- page models with several regions,
-# the ports of the page sequence that fill them and decoration areas
-# (ISO/IEC 10179 12.6.4.1, 12.5.3), which Dazzle.Pdf does not have.
+# it for the page before); regions -- page models with several regions, the
+# ports of the page sequence that fill them and decoration areas (ISO/IEC
+# 10179 12.6.4.1, 12.5.3), which Dazzle.Pdf does not have; and widows, with
+# columns, lineheights, long and pageheaders -- widow-count and orphan-count
+# (12.6.6, 2 each where nothing is said), which Dazzle.Pdf does not heed: it
+# breaks a paragraph after any line.
 #
 # told/: stylesheets over told/doc.xml that are not set as they stand -- a
 # port with more than the regions that take it hold, content higher than its
