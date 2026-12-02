@@ -35,7 +35,11 @@ One backend the original does not have, in the Scaly engine only: PDF
 [pdf](https://github.com/rschleitzer/pdf) package. It is rudimentary: simple
 page sequences with headers and footers, paragraphs, display groups, line
 fields, leaders, rules, external graphics (JPEG, PNG) and tables — enough to
-set a book with the DocBook print stylesheets, and not more.
+set a book with the DocBook print stylesheets, and not more. Beyond that it
+sets page sequences by page models (several regions, the ports that fill
+them, decoration areas) and included-container-areas: areas of a fixed size
+whose contents are cut off, told as too much, or go on in further areas, and
+may be turned by quarter turns and scaled.
 With `-t canvas` the same backend writes the pages it sets as a page
 description, which a web page draws (see [In the browser](#in-the-browser)).
 With `--origins` that description also says where the text of a page comes

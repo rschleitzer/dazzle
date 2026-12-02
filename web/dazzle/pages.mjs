@@ -286,6 +286,30 @@ export function draw_page(canvas, description, index, { faces, images = [], scal
         ctx.fillRect(x * k, y * k, width * k, height * k);
         break;
       }
+      case 'clip': {
+        // nothing is drawn outside the rectangle up to the 'restore' that
+        // belongs to it
+        const [, x, y, width, height] = op;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x * k, y * k, width * k, height * k);
+        ctx.clip();
+        break;
+      }
+      case 'transform': {
+        // up to its 'restore': scaled about (x, y), in thousandths, and
+        // turned about it counter-clockwise by `turn` degrees
+        const [, x, y, turn, scale_x, scale_y] = op;
+        ctx.save();
+        ctx.translate(x * k, y * k);
+        ctx.rotate(-turn * Math.PI / 180);
+        ctx.scale(scale_x / 1000, scale_y / 1000);
+        ctx.translate(-x * k, -y * k);
+        break;
+      }
+      case 'restore':
+        ctx.restore();
+        break;
       case 'image': {
         const [, x, y, width, height, image] = op;
         if (images[image]?.form) draw_form(ctx, images[image].form, x * k, y * k, width * k, height * k);

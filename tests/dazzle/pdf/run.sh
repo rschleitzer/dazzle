@@ -39,6 +39,10 @@
 # own rectangles, lines and text at the size it is set at, its text in the
 # fonts of fonts/ (a family list whose first name no file has).
 #
+# areas: included-container-areas (ISO/IEC 10179 12.6.16) as the PDF has
+# them -- contents cut off at the edge of the area, turned up and down the
+# page and scaled, each between a q and its Q.
+#
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
 # dazzle-net) -- each set with -t canvas and no font files, its page
@@ -55,13 +59,15 @@
 # 10179 12.6.4.1, 12.5.3), which Dazzle.Pdf does not have; and widows, with
 # columns, lineheights, long and pageheaders -- widow-count and orphan-count
 # (12.6.6, 2 each where nothing is said), which Dazzle.Pdf does not heed: it
-# breaks a paragraph after any line.
+# breaks a paragraph after any line; and areas -- included-container-areas
+# (12.6.16), which it does not have either.
 #
 # told/: stylesheets over told/doc.xml that are not set as they stand -- a
 # port with more than the regions that take it hold, content higher than its
 # region, a decoration area that is not one inline area, page models that
-# are not well made -- each with what is said of it and the exit code
-# against its golden (lazy: nothing is said).
+# are not well made, included-container-areas with more in them than they
+# hold or not made as they can be set -- each with what is said of it and
+# the exit code against its golden (lazy: nothing is said).
 #
 # canvas: both again with -t canvas, the same pages as a page description
 # (JSON) a canvas draws, byte-diffed against its own golden -- and held
@@ -139,6 +145,7 @@ run_case fonts fonts
 run_case math mathfonts
 run_case goto
 run_case svg fonts
+run_case areas
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one
