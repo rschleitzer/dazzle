@@ -245,16 +245,17 @@ are what the program reads, and nothing leaves the page.
   places do not.
 
 A page that sets a document again at every change need not start the
-program anew each time. `web/resident.mjs` keeps one instance and calls the
-program's entry for every run, with its arguments, over the same files in
-memory:
+program anew each time. `web/build.sh` builds the engine a second time as a
+library (`engine.wasm`, from `web/engine.scaly`): `web/engine.mjs` keeps one
+instance of it and calls it for every run, with the arguments of the
+program, over the same files in memory:
 
 ```js
 import { MemoryFiles } from './wasi.mjs';
-import { Resident } from './resident.mjs';
+import { Engine } from './engine.mjs';
 
 const files = new MemoryFiles({ '/work/doc.xml': xml, '/work/doc.dsl': dsl });
-const engine = new Resident(module, { name: 'dazzle', cwd: '/work', files });
+const engine = new Engine(module, { cwd: '/work', files });
 const { status, stderr } = await engine.run(['-t', 'canvas', '-o', 'pages.json', '-d', 'doc.dsl', 'doc.xml']);
 files.text('/work/pages.json');     // the page description
 files.write('/work/doc.xml', next);  // ... and the next run sets that

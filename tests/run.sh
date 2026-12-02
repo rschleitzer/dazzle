@@ -23,10 +23,11 @@
 #                  --origins`): every run of every line against the
 #                  characters of its element, asked of the engine a second
 #                  way (tests/dazzle/origins.sh; SKIPS without a node)
-#   dazzle-resident  the engine run again and again in ONE instance of that
-#                  program (web/resident.mjs): the page descriptions of the
-#                  pdf suite a hundred times each, and the memory they take
-#                  (tests/dazzle/resident.sh; SKIPS as dazzle-wasm does)
+#   dazzle-resident  the engine as a library, run again and again in ONE
+#                  instance (web/engine.scaly, web/engine.mjs): the page
+#                  descriptions of the pdf suite a hundred times each, and the
+#                  memory they take (tests/dazzle/resident.sh; SKIPS as
+#                  dazzle-wasm does)
 #   dazzle-page    the engine's web page (web/dazzle/) in headless Chrome: set,
 #                  drawn, an error shown, the scale changed (tests/dazzle/
 #                  page.sh; SKIPS without a wasi-sdk or Chrome)

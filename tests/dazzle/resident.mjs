@@ -1,9 +1,10 @@
 // tests/dazzle/resident.mjs -- the engine run again and again in one instance
-// (web/resident.mjs), against the page descriptions the pdf suite froze.
+// (web/engine.mjs), against the page descriptions the pdf suite froze.
 //
 //   node resident.mjs <built-dir> <fixtures-dir> [rounds]
 //
-// <built-dir> holds dazzle.wasm, wasi.mjs and resident.mjs (web/build.sh),
+// <built-dir> holds engine.wasm, wasi.mjs, library.mjs and engine.mjs
+// (web/build.sh),
 // <fixtures-dir> is tests/dazzle/pdf. The documents are set in groups, one
 // instance each -- a group is the documents that share their font files,
 // because the environment is the instance's --, and in every round each
@@ -27,8 +28,8 @@ if (!built || !fixtures) {
 }
 const rounds = Number(rounds_arg);
 const { MemoryFiles } = await import(pathToFileURL(resolve(built, 'wasi.mjs')));
-const { Resident } = await import(pathToFileURL(resolve(built, 'resident.mjs')));
-const module = await WebAssembly.compile(readFileSync(join(built, 'dazzle.wasm')));
+const { Engine } = await import(pathToFileURL(resolve(built, 'engine.mjs')));
+const module = await WebAssembly.compile(readFileSync(join(built, 'engine.wasm')));
 const work = resolve(fixtures);
 
 // name, and the directory of its font files as tests/dazzle/pdf/run.sh has it
@@ -65,7 +66,7 @@ let runs = 0, instances = 0, largest = 0;
 for (const group of GROUPS) {
   const files = disk_files();
   const env = { ...process.env, DAZZLE_FONTS: group.fonts, SP_CHARSET_FIXED: 'YES', SP_ENCODING: 'XML' };
-  const engine = new Resident(module, { name: 'dazzle', env, cwd: work, files });
+  const engine = new Engine(module, { env, cwd: work, files });
   const golden = Object.fromEntries(group.documents.map(d => [d, readFileSync(join(work, d + '.expected.json'))]));
   const set = async d => {
     const out = `${work}/${d}.resident.json`;

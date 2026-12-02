@@ -5,10 +5,11 @@
 #
 # Builds dazzle for wasm32-wasip1 (web/build.sh, into a scratch directory)
 # and sets the documents of the pdf suite a hundred times each through
-# web/resident.mjs: the instance stays, every run is a call of the program's
-# entry. tests/dazzle/resident.mjs has what is checked -- the page
-# descriptions against the goldens of tests/dazzle/pdf, the memory, a failed
-# run and a dropped instance. ROUNDS sets another number of rounds.
+# web/engine.mjs: the engine is a library there (engine.wasm), its instance
+# stays, and every run is a call of its routine. tests/dazzle/resident.mjs has
+# what is checked -- the page descriptions against the goldens of
+# tests/dazzle/pdf, the memory, a failed run and a dropped instance. ROUNDS
+# sets another number of rounds.
 #
 # Needs a wasi-sdk and node; SKIPPED by name without either.
 
