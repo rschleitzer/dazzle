@@ -235,6 +235,27 @@ are what the program reads, and nothing leaves the page.
   with what the browser has under that name: its glyphs may differ, their
   places do not.
 
+A page that sets a document again at every change need not start the
+program anew each time. `web/resident.mjs` keeps one instance and calls the
+program's entry for every run, with its arguments, over the same files in
+memory:
+
+```js
+import { MemoryFiles } from './wasi.mjs';
+import { Resident } from './resident.mjs';
+
+const files = new MemoryFiles({ '/work/doc.xml': xml, '/work/doc.dsl': dsl });
+const engine = new Resident(module, { name: 'dazzle', cwd: '/work', files });
+const { status, stderr } = await engine.run(['-t', 'canvas', '-o', 'pages.json', '-d', 'doc.dsl', 'doc.xml']);
+files.text('/work/pages.json');     // the page description
+files.write('/work/doc.xml', next);  // ... and the next run sets that
+```
+
+What a run allocated it has given back when it returns, so a thousand runs
+take the memory of the largest one. Measured on an Apple M4 under node 22,
+the nine pages of `tests/dazzle/pdf/book.sgml` are set in 7 ms this way, a
+document of one to three pages in 3 ms.
+
 Building a page takes a [wasi-sdk](https://github.com/WebAssembly/wasi-sdk)
 (`WASI_SDK`, else the last `~/opt/wasi-sdk-*`), whose clang compiles the
 C the programs use. Then, from this directory:
@@ -266,7 +287,9 @@ reference's; `tests/opensp` runs the parser's unit tests.
 With a wasi-sdk and node it runs the corpus and the engine's suites again
 against the programs built for the page, under the page's WASI host
 (`tests/sgml/wasm.sh`, `tests/dazzle/wasm.sh`): the same goldens as the
-native programs. With Chrome as well, it drives both pages in headless
+native programs. `tests/dazzle/resident.sh` sets the documents of the PDF
+suite a hundred times each in one instance of the engine and holds the
+memory to what the first rounds took. With Chrome as well, it drives both pages in headless
 Chrome as a reader does (`tests/sgml/page.sh`, `tests/dazzle/page.sh`). A
 suite whose tool is missing is skipped by name.
 

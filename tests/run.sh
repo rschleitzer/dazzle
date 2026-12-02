@@ -19,6 +19,10 @@
 #   dazzle-wasm    the engine's suites against dazzle as a web page runs it:
 #                  built for wasm32-wasip1, under the page's WASI host
 #                  (tests/dazzle/wasm.sh; SKIPS without a wasi-sdk or a node that starts)
+#   dazzle-resident  the engine run again and again in ONE instance of that
+#                  program (web/resident.mjs): the page descriptions of the
+#                  pdf suite a hundred times each, and the memory they take
+#                  (tests/dazzle/resident.sh; SKIPS as dazzle-wasm does)
 #   dazzle-page    the engine's web page (web/dazzle/) in headless Chrome: set,
 #                  drawn, an error shown, the scale changed (tests/dazzle/
 #                  page.sh; SKIPS without a wasi-sdk or Chrome)
@@ -93,6 +97,7 @@ if step dazzle-build env DAZZLE_PREBUILT= tests/dazzle/build-cli.sh "$LOG/dazzle
 fi
 step dazzle-unit tests/dazzle/run.sh
 step dazzle-wasm env SCALY_POISON=1 tests/dazzle/wasm.sh
+step dazzle-resident env SCALY_POISON=1 tests/dazzle/resident.sh
 step dazzle-page tests/dazzle/page.sh
 
 if step onsgmls-build tests/sgml/build-onsgmls.sh "$LOG/onsgmls"; then

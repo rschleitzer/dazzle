@@ -13,6 +13,12 @@
 # it on from the Scaly installation: web/wasi.mjs of its standard library, and
 # web/run.mjs, which drives that host from the command line (the gates
 # tests/sgml/wasm.sh and tests/dazzle/wasm.sh run their suites through it).
+# web/resident.mjs of this repository goes beside them: it runs the program
+# again and again in ONE instance, and for it the module exports its entry
+# (`__main_argc_argv`; `__main_void` where the program takes no arguments),
+# the constructors `_start` would run before it (`__wasm_call_ctors`) and the
+# C library's `malloc` and `free`, which lay the arguments of a run into the
+# program's memory.
 # The pages are web/<program>/index.html; web/<program>/build.sh builds into
 # its own directory, which is then served over HTTP (a module is not loaded
 # from a file: URL).
@@ -52,13 +58,22 @@ fi
 mkdir -p "$OUT" || exit 1
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-# the tool's C compiler: the wasi-sdk's clang over its sysroot
-printf '#!/bin/sh\nexec "%s/bin/clang" --sysroot="%s/share/wasi-sysroot" "$@"\n' "$wasi" "$wasi" > "$TMP/cc"
+# the tool's C compiler: the wasi-sdk's clang over its sysroot. Where it
+# links (no -c among the arguments) it exports what web/resident.mjs calls.
+cat > "$TMP/cc" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  [ "\$a" = -c ] && exec "$wasi/bin/clang" --sysroot="$wasi/share/wasi-sysroot" "\$@"
+done
+exec "$wasi/bin/clang" --sysroot="$wasi/share/wasi-sysroot" "\$@" \\
+  -Wl,--export-if-defined=__main_argc_argv -Wl,--export-if-defined=__main_void \\
+  -Wl,--export-if-defined=__wasm_call_ctors -Wl,--export-if-defined=malloc -Wl,--export-if-defined=free
+EOF
 chmod 755 "$TMP/cc"
 
 src="packages/$package/$(tools/version.sh $package)/programs/$PROGRAM.scaly"
 if ! SCALY_CC="$TMP/cc" "$SCALY" build --target wasm32-wasip1 --release "$src" -o "$OUT/$PROGRAM.wasm" > "$TMP/build.log" 2>&1; then
   echo "$PROGRAM (wasm): FAIL (build)"; tail -8 "$TMP/build.log"; exit 1
 fi
-cp "$web/wasi.mjs" "$web/run.mjs" "$OUT/" || exit 1
+cp "$web/wasi.mjs" "$web/run.mjs" "$HERE/resident.mjs" "$OUT/" || exit 1
 echo "$PROGRAM (wasm): built $OUT/$PROGRAM.wasm ($(wc -c < "$OUT/$PROGRAM.wasm" | tr -d ' ') bytes), host from $web"
