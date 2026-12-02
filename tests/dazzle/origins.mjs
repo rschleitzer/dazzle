@@ -48,8 +48,8 @@ const points = text => Array.from(text, c => c.codePointAt(0));
 const failures = [];
 const fail = text => { if (failures.length < 12) failures.push(text); };
 
-function run(dir, fonts, args) {
-  const env = { ...process.env, DAZZLE_FONTS: fonts, SP_CHARSET_FIXED: 'YES', SP_ENCODING: 'XML' };
+function run(dir, fonts, args, more = {}) {
+  const env = { ...process.env, DAZZLE_FONTS: fonts, SP_CHARSET_FIXED: 'YES', SP_ENCODING: 'XML', ...more };
   return execFileSync(dazzle, args, { cwd: dir, env, maxBuffer: 1 << 28 });
 }
 
@@ -59,7 +59,9 @@ for (const [dir, name, fonts] of DOCUMENTS) {
   run(dir, fonts, ['-t', 'canvas', '-o', plain_path, '-d', name + '.dsl', name + '.sgml']);
   run(dir, fonts, ['-t', 'canvas', '--origins', '-o', with_path, '-d', name + '.dsl', name + '.sgml']);
   // the elements' own characters: [name, code points], in the document's order
-  const elements = run(dir, fonts, ['-t', 'sgml', '-d', join(origins, 'text.dsl'), name + '.sgml'])
+  // (a record end as the one character it is: the system's line terminator
+  // would write CR LF on Windows)
+  const elements = run(dir, fonts, ['-t', 'sgml', '-d', join(origins, 'text.dsl'), name + '.sgml'], { SP_LINE_TERM: 'lf' })
     .toString('utf8').split('').slice(1).map(record => points(record.split('')[1]));
 
   const plain = JSON.parse(readFileSync(plain_path, 'utf8'));

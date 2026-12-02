@@ -29,4 +29,8 @@ if ! tests/dazzle/build-cli.sh "$OUT" > "$OUT.build.log" 2>&1; then
   echo "dazzle-origins: FAIL (build)"; tail -8 "$OUT.build.log"; exit 1
 fi
 
-"$NODE" --no-warnings tests/dazzle/origins.mjs "$OUT" tests/dazzle/pdf tests/dazzle/origins "$WORK"
+# node starts the program itself: on Windows the binary beside the bash
+# front end (build-cli.sh), which node cannot start
+BIN="$OUT"
+[ -f "$OUT-native.exe" ] && BIN="$OUT-native.exe"
+"$NODE" --no-warnings tests/dazzle/origins.mjs "$BIN" tests/dazzle/pdf tests/dazzle/origins "$WORK"
