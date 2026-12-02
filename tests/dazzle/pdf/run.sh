@@ -64,7 +64,8 @@
 #
 # told/: stylesheets over told/doc.xml that are not set as they stand -- a
 # port with more than the regions that take it hold, content higher than its
-# region, a decoration area that is not one inline area, page models that
+# region, a header or a footer higher than its height, a decoration area
+# that is not one inline area, page models that
 # are not well made, included-container-areas with more in them than they
 # hold or not made as they can be set -- each with what is said of it and
 # the exit code against its golden (lazy: nothing is said).
