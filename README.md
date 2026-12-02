@@ -44,6 +44,12 @@ whose contents are cut off, told as too much, or go on in further areas, and
 may be turned by quarter turns and scaled. What a page model generates and
 what its decoration areas are made of is worked out for each page sequence,
 with the node that is the current one where it is made.
+An area whose content is too much is told with the page and with where the
+area is on it, so that one of several is told from the others. The exit code
+of a run that sets pages is 1 after any error: one of the document, one of
+the stylesheet — in its SGML or in what the expression language says of
+it — and one of what the backend cannot set. (The backends of the original
+keep its rule: the exit code speaks of the document alone.)
 With `-t canvas` the same backend writes the pages it sets as a page
 description, which a web page draws (see [In the browser](#in-the-browser)).
 With `--origins` that description also says where the text of a page comes
