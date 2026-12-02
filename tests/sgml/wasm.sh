@@ -27,6 +27,13 @@ case $? in
   3) echo "sgml (wasm): SKIP ($(tail -1 "$TMP/build.out"))"; exit 0 ;;
   *) cat "$TMP/build.out"; exit 1 ;;
 esac
-printf '#!/bin/bash\nexec "%s" --no-warnings %s/run.mjs %s/onsgmls.wasm "$@"\n' "$NODE" "$TMP" "$TMP" > "$TMP/onsgmls"
+# On Windows the shell hands node every argument that looks like a path
+# as a Windows one, the program's name too, and the suites compare the
+# name they started it under: that argument is kept as it is
+# (MSYS2_ARG_CONV_EXCL, by prefix), and the two files node opens are
+# named the Windows way here already.
+HOST="$TMP"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) HOST=$(cygpath -m "$TMP") ;; esac
+printf '#!/bin/bash\nMSYS2_ARG_CONV_EXCL="$0" exec "%s" --no-warnings %s/run.mjs --argv0 "$0" %s/onsgmls.wasm "$@"\n' "$NODE" "$HOST" "$HOST" > "$TMP/onsgmls"
 chmod 755 "$TMP/onsgmls"
 tests/sgml/run.sh "$TMP/onsgmls"

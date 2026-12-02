@@ -31,6 +31,12 @@ const { MemoryFiles } = await import(pathToFileURL(resolve(built, 'wasi.mjs')));
 const { Engine } = await import(pathToFileURL(resolve(built, 'engine.mjs')));
 const module = await WebAssembly.compile(readFileSync(join(built, 'engine.wasm')));
 const work = resolve(fixtures);
+// on Windows the program sees C:\a\b as /C:/a/b (the memory knows one root)
+// and what it reads there is C:/a/b on the disk again; elsewhere the same
+const windows = process.platform === 'win32';
+const to_wasi = path => windows && /^[A-Za-z]:[\\/]/.test(path) ? '/' + path.replace(/\\/g, '/') : path;
+const to_host = path => windows && /^\/[A-Za-z]:(\/|$)/.test(path) ? path.slice(1, 3) + '/' + path.slice(4) : path;
+const mem_work = to_wasi(work);
 
 // name, and the directory of its font files as tests/dazzle/pdf/run.sh has it
 const GROUPS = [
@@ -44,17 +50,17 @@ const GROUPS = [
 function disk_files() {
   const kind = path => {
     try {
-      const s = statSync(path);
+      const s = statSync(to_host(path));
       return s.isDirectory() ? 'dir' : s.isFile() ? 'file' : null;
     } catch {
       return null;
     }
   };
   return new MemoryFiles({}, {
-    fallback: path => kind(path) === 'file' ? readFileSync(path) : kind(path),
+    fallback: path => kind(path) === 'file' ? readFileSync(to_host(path)) : kind(path),
     fallback_kind: kind,
     fallback_list: path => {
-      try { return readdirSync(path); } catch { return []; }
+      try { return readdirSync(to_host(path)); } catch { return []; }
     },
   });
 }
@@ -65,11 +71,11 @@ let runs = 0, instances = 0, largest = 0;
 
 for (const group of GROUPS) {
   const files = disk_files();
-  const env = { ...process.env, DAZZLE_FONTS: group.fonts, SP_CHARSET_FIXED: 'YES', SP_ENCODING: 'XML' };
-  const engine = new Engine(module, { env, cwd: work, files });
+  const env = { ...Object.fromEntries(Object.entries(process.env).map(([k, v]) => [k, v.includes(';') ? v : to_wasi(v)])), DAZZLE_FONTS: group.fonts, SP_CHARSET_FIXED: 'YES', SP_ENCODING: 'XML' };
+  const engine = new Engine(module, { env, cwd: mem_work, files });
   const golden = Object.fromEntries(group.documents.map(d => [d, readFileSync(join(work, d + '.expected.json'))]));
   const set = async d => {
-    const out = `${work}/${d}.resident.json`;
+    const out = `${mem_work}/${d}.resident.json`;
     files.forget(out);
     const result = await engine.run(['-t', 'canvas', '-o', `${d}.resident.json`, '-d', `${d}.dsl`, `${d}.sgml`]);
     runs++;
@@ -95,7 +101,7 @@ for (const group of GROUPS) {
   // only). Its status and its messages are its own, and the next run is a
   // good one again.
   const d = group.documents[0];
-  files.write(`${work}/broken.resident.sgml`, '<!DOCTYPE a [<!ELEMENT a - - (#PCDATA)>]><a>x</b>');
+  files.write(`${mem_work}/broken.resident.sgml`, '<!DOCTYPE a [<!ELEMENT a - - (#PCDATA)>]><a>x</b>');
   const bad = await engine.run(['-t', 'canvas', '-o', 'broken.resident.json', '-d', `${d}.dsl`, 'broken.resident.sgml']);
   runs++;
   if (bad.status !== 1 || !bad.stderr.includes(':E: ')) fail(`${d}: a broken document answered status ${bad.status} and said ${JSON.stringify(bad.stderr.slice(0, 200))}`);

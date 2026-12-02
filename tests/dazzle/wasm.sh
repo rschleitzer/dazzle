@@ -35,7 +35,14 @@ esac
 # The suites start the program through tests/dazzle/build-cli.sh's front end,
 # which names it in LFW_NAME (what argv[0] would be, and so what its messages
 # begin with); a script cannot read the argv[0] it was started under.
-printf '#!/bin/bash\nexec "%s" --no-warnings %s/run.mjs --argv0 "${LFW_NAME:-$0}" %s/dazzle.wasm "$@"\n' "$NODE" "$TMP" "$TMP" > "$TMP/dazzle"
+# On Windows the shell hands node every argument that looks like a path
+# as a Windows one, the program's name too, and the suites compare the
+# name they started it under: that argument is kept as it is
+# (MSYS2_ARG_CONV_EXCL, by prefix), and the two files node opens are
+# named the Windows way here already.
+HOST="$TMP"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) HOST=$(cygpath -m "$TMP") ;; esac
+printf '#!/bin/bash\nname="${LFW_NAME:-$0}"\nMSYS2_ARG_CONV_EXCL="$name" exec "%s" --no-warnings %s/run.mjs --argv0 "$name" %s/dazzle.wasm "$@"\n' "$NODE" "$HOST" "$HOST" > "$TMP/dazzle"
 chmod 755 "$TMP/dazzle"
 
 pids=(); names=()
