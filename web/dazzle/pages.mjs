@@ -286,6 +286,52 @@ export function draw_page(canvas, description, index, { faces, images = [], scal
         ctx.fillRect(x * k, y * k, width * k, height * k);
         break;
       }
+      case 'circle': {
+        // around (x, y): filled, and its line drawn, each where it has a
+        // colour
+        const [, x, y, radius, fill, stroke, thickness] = op;
+        ctx.beginPath();
+        ctx.arc(x * k, y * k, radius * k, 0, 2 * Math.PI);
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = thickness * k;
+          ctx.setLineDash([]);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'path': {
+        // straight lines and cubic curves: filled by a rule, and its line
+        // drawn with ends and corners of a kind (0 1 2 as PDF has them),
+        // each where it has a colour
+        const [, fill, stroke, thickness, rule, cap, join, parts] = op;
+        ctx.beginPath();
+        for (let i = 0; i < parts.length;) {
+          const part = parts[i++];
+          if (part === 'M') { ctx.moveTo(parts[i] * k, parts[i + 1] * k); i += 2; }
+          else if (part === 'L') { ctx.lineTo(parts[i] * k, parts[i + 1] * k); i += 2; }
+          else if (part === 'C') {
+            ctx.bezierCurveTo(parts[i] * k, parts[i + 1] * k, parts[i + 2] * k, parts[i + 3] * k, parts[i + 4] * k, parts[i + 5] * k);
+            i += 6;
+          }
+          else ctx.closePath();
+        }
+        if (fill) { ctx.fillStyle = fill; ctx.fill(rule); }
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = thickness * k;
+          ctx.lineCap = ['butt', 'round', 'square'][cap] ?? 'butt';
+          ctx.lineJoin = ['miter', 'round', 'bevel'][join] ?? 'miter';
+          ctx.miterLimit = 4;
+          ctx.setLineDash([]);
+          ctx.stroke();
+          ctx.lineCap = 'butt';
+          ctx.lineJoin = 'miter';
+          ctx.miterLimit = 10;
+        }
+        break;
+      }
       case 'clip': {
         // nothing is drawn outside the rectangle up to the 'restore' that
         // belongs to it

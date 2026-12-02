@@ -39,6 +39,12 @@
 # own rectangles, lines and text at the size it is set at, its text in the
 # fonts of fonts/ (a family list whose first name no file has).
 #
+# shapes: one with what a drawing made elsewhere has (emblem.svg) -- a
+# viewBox, groups and their transforms, paths with every command of their
+# data, rounded rectangles, ellipses, polylines and polygons, what they are
+# painted with as attributes and in a style -- drawn as paths of the page:
+# displayed, in a line, and stretched and turned in an area.
+#
 # areas: included-container-areas (ISO/IEC 10179 12.6.16) as the PDF has
 # them -- contents cut off at the edge of the area, turned up and down the
 # page and scaled, each between a q and its Q.
@@ -69,8 +75,9 @@
 # region, a header or a footer higher than its height, a decoration area
 # that is not one inline area, page models that
 # are not well made, included-container-areas with more in them than they
-# hold or not made as they can be set -- each with what is said of it and
-# the exit code against its golden (lazy: nothing is said).
+# hold or not made as they can be set, a drawing with what is not drawn as
+# it stands -- each with what is said of it and the exit code against its
+# golden (lazy: nothing is said).
 #
 # canvas: both again with -t canvas, the same pages as a page description
 # (JSON) a canvas draws, byte-diffed against its own golden -- and held
@@ -148,6 +155,7 @@ run_case fonts fonts
 run_case math mathfonts
 run_case goto
 run_case svg fonts
+run_case shapes fonts
 run_case areas
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
