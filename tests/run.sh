@@ -19,6 +19,10 @@
 #   dazzle-wasm    the engine's suites against dazzle as a web page runs it:
 #                  built for wasm32-wasip1, under the page's WASI host
 #                  (tests/dazzle/wasm.sh; SKIPS without a wasi-sdk or a node that starts)
+#   dazzle-origins  where the text of a page comes from (`-t canvas
+#                  --origins`): every run of every line against the
+#                  characters of its element, asked of the engine a second
+#                  way (tests/dazzle/origins.sh; SKIPS without a node)
 #   dazzle-resident  the engine run again and again in ONE instance of that
 #                  program (web/resident.mjs): the page descriptions of the
 #                  pdf suite a hundred times each, and the memory they take
@@ -98,6 +102,7 @@ fi
 step dazzle-unit tests/dazzle/run.sh
 step dazzle-wasm env SCALY_POISON=1 tests/dazzle/wasm.sh
 step dazzle-resident env SCALY_POISON=1 tests/dazzle/resident.sh
+step dazzle-origins env SCALY_POISON=1 tests/dazzle/origins.sh
 step dazzle-page tests/dazzle/page.sh
 
 if step onsgmls-build tests/sgml/build-onsgmls.sh "$LOG/onsgmls"; then

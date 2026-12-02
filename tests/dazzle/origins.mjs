@@ -1,0 +1,150 @@
+// tests/dazzle/origins.mjs -- the origins of a page description (`-t canvas
+// --origins`): which characters of the document the text of a page is.
+//
+//   node origins.mjs <dazzle> <pdf-fixtures-dir> <origins-dir> <work-dir>
+//
+// Every document is set twice, without and with --origins, and its own
+// characters are asked of the engine a second way that has nothing to do
+// with pages: origins/text.dsl writes them out element by element through
+// the grove primitives of the style language (`-t sgml`).
+//
+// Checked for every document:
+//  - the pages are the same with and without: --origins only adds "lines"
+//    and "marks";
+//  - a line has a height, and its placement path lies in it;
+//  - a run lies in its line and not before the run before it (the text
+//    of a formula is in none: the formula is one run of no characters); one that a
+//    text operation draws begins where that operation's advances put its
+//    first character, and the runs of an operation are its characters, each
+//    once, in their order;
+//  - a run of an element IS that element's characters at the run's offset --
+//    the text of the operation one for one, and nothing but white space
+//    where the run is a space;
+//  - a mark names an element of the document.
+// And for origins/all.sgml, where every way text gets onto a page is used
+// once: every character of the document that is no white space and no soft
+// hyphen has exactly ONE place outside the head of the pages, every element
+// is marked once, and the whole page description is the golden.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import process from 'node:process';
+
+const [dazzle, fixtures, origins, work] = process.argv.slice(2).map(p => resolve(p));
+if (!work) {
+  console.log('usage: node origins.mjs <dazzle> <pdf-fixtures-dir> <origins-dir> <work-dir>');
+  process.exit(2);
+}
+
+// the directory, the name, and the directory of its font files as
+// tests/dazzle/pdf/run.sh has it
+const DOCUMENTS = [
+  [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'],
+  [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [origins, 'all', ''],
+];
+const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
+const points = text => Array.from(text, c => c.codePointAt(0));
+
+const failures = [];
+const fail = text => { if (failures.length < 12) failures.push(text); };
+
+function run(dir, fonts, args) {
+  const env = { ...process.env, DAZZLE_FONTS: fonts, SP_CHARSET_FIXED: 'YES', SP_ENCODING: 'XML' };
+  return execFileSync(dazzle, args, { cwd: dir, env, maxBuffer: 1 << 28 });
+}
+
+let total_lines = 0, total_runs = 0, total_characters = 0;
+for (const [dir, name, fonts] of DOCUMENTS) {
+  const plain_path = join(work, name + '.json'), with_path = join(work, name + '.origins.json');
+  run(dir, fonts, ['-t', 'canvas', '-o', plain_path, '-d', name + '.dsl', name + '.sgml']);
+  run(dir, fonts, ['-t', 'canvas', '--origins', '-o', with_path, '-d', name + '.dsl', name + '.sgml']);
+  // the elements' own characters: [name, code points], in the document's order
+  const elements = run(dir, fonts, ['-t', 'sgml', '-d', join(origins, 'text.dsl'), name + '.sgml'])
+    .toString('utf8').split('').slice(1).map(record => points(record.split('')[1]));
+
+  const plain = JSON.parse(readFileSync(plain_path, 'utf8'));
+  const doc = JSON.parse(readFileSync(with_path, 'utf8'));
+  const stripped = JSON.parse(JSON.stringify(doc));
+  for (const page of stripped.pages) {
+    if (!Array.isArray(page.lines) || !Array.isArray(page.marks)) fail(`${name}: a page without "lines" or "marks"`);
+    delete page.lines;
+    delete page.marks;
+  }
+  if (JSON.stringify(stripped) !== JSON.stringify(plain)) fail(`${name}: the pages differ with --origins`);
+
+  // how often each character of the document is set, outside a mode
+  const set = new Map();
+  const marked = new Map();
+  let in_mode = 0;
+  doc.pages.forEach((page, p) => {
+    const at = `${name} page ${p + 1}`;
+    const covered = new Map();
+    for (const [element] of page.marks) {
+      if (!(element >= 0 && element < elements.length)) fail(`${at}: a mark of element ${element}, of ${elements.length}`);
+      marked.set(element, (marked.get(element) || 0) + 1);
+    }
+    page.lines.forEach((line, l) => {
+      const [x, top, width, height, baseline, runs] = line;
+      const here = `${at} line ${l + 1}`;
+      total_lines++;
+      if (!(height > 0 && baseline > top && baseline < top + height)) fail(`${here}: top ${top}, height ${height}, baseline ${baseline}`);
+      if (!(width >= 0 && top >= 0 && top + height <= page.height)) fail(`${here}: not on its page`);
+      let before = x;
+      for (const r of runs) {
+        const [rx, rwidth, op, char, count, element, offset, mode] = r;
+        total_runs++;
+        if (rx < before || rx < x || rx + rwidth > x + width + 1) fail(`${here}: run ${JSON.stringify(r)} outside its line or before the run before it`);
+        before = rx;
+        let text = null;
+        if (op >= 0) {
+          const o = page.ops[op];
+          if (!o || o[0] !== 'text') { fail(`${here}: run ${JSON.stringify(r)} is no text operation`); continue; }
+          text = points(o[6]);
+          if (char !== (covered.get(op) || 0)) fail(`${here}: run ${JSON.stringify(r)} does not go on where the operation's last run ended`);
+          covered.set(op, char + count);
+          const units = doc.fonts[o[3]].units, spacing = o[8] || 0;
+          const advance = n => Math.trunc(o[7].slice(0, n).reduce((a, b) => a + b, 0) * o[4] / units) + spacing * n;
+          if (rx !== o[1] + advance(char) || rwidth !== advance(char + count) - advance(char))
+            fail(`${here}: run ${JSON.stringify(r)} is not where the advances of its operation put it`);
+          text = text.slice(char, char + count);
+          if (text.length !== count) fail(`${here}: run ${JSON.stringify(r)} past the end of its operation`);
+        } else if (count === 0 ? element !== -1 : count < 1) fail(`${here}: run ${JSON.stringify(r)} is neither a space nor a box`);
+        if (element < 0) continue;
+        const own = elements[element];
+        if (!own || offset < 0 || offset + count > own.length) { fail(`${here}: run ${JSON.stringify(r)} outside element ${element}`); continue; }
+        for (let k = 0; k < count; k++) {
+          const c = own[offset + k];
+          // an SDATA entity reference is whatever the stylesheet maps it to
+          const same = text ? (c === text[k] || c === 0xFFFC) : SPACE.has(c);
+          if (!same) { fail(`${here}: run ${JSON.stringify(r)} is not the characters of element ${element} at ${offset}`); break; }
+          total_characters++;
+          if (mode) in_mode++;
+          else set.set(element + ':' + (offset + k), (set.get(element + ':' + (offset + k)) || 0) + 1);
+        }
+      }
+    });
+    for (const [op, n] of covered)
+      if (n !== points(page.ops[op][6]).length) fail(`${at}: operation ${op} has ${points(page.ops[op][6]).length} characters, its runs ${n}`);
+  });
+
+  if (name !== 'all') continue;
+  // every character once
+  elements.forEach((own, element) => own.forEach((c, offset) => {
+    const n = set.get(element + ':' + offset) || 0;
+    const shown = !SPACE.has(c) && c !== 0xAD;
+    if (shown ? n !== 1 : n > 1) fail(`all: character ${offset} of element ${element} (U+${c.toString(16)}) is set ${n} times`);
+  }));
+  if (in_mode === 0) fail('all: nothing of the head of the pages is told apart as set in a mode');
+  for (let element = 0; element < elements.length; element++)
+    if (marked.get(element) !== 1) fail(`all: element ${element} is marked ${marked.get(element) || 0} times`);
+  const golden = join(origins, 'all.expected.json');
+  if (process.env.ORIGINS_UPDATE === '1') writeFileSync(golden, readFileSync(with_path));
+  if (!existsSync(golden) || Buffer.compare(readFileSync(golden), readFileSync(with_path)) !== 0)
+    fail(`all: the page description is not ${golden} (ORIGINS_UPDATE=1 writes it)`);
+}
+
+if (failures.length > 0) {
+  for (const f of failures) console.log('dazzle-origins: FAIL ' + f);
+  process.exit(1);
+}
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${total_runs} runs, ${total_characters} characters of the documents at their place)`);

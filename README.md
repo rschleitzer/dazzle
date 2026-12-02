@@ -38,6 +38,15 @@ fields, leaders, rules, external graphics (JPEG, PNG) and tables — enough to
 set a book with the DocBook print stylesheets, and not more.
 With `-t canvas` the same backend writes the pages it sets as a page
 description, which a web page draws (see [In the browser](#in-the-browser)).
+With `--origins` that description also says where the text of a page comes
+from: for every line set, where it is, and for every piece of its text
+which characters of the document it is — the element by its index among the
+document's elements and the offset among that element's own characters. A
+program that edits the document on the page it is set on needs both ways:
+from a place on the page to the character there, and from a character to
+its place. The pages themselves are the same with and without it; the
+format is described at `write_canvas` in
+`packages/dazzle/*/dazzle/PdfFOTBuilder.scaly`.
 
 A font family is looked for among the TrueType files of the system's font
 directories, by the family name and style each file states, and embedded
