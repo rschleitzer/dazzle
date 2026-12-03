@@ -53,6 +53,8 @@ case "$OUT" in /*) ;; *) OUT="$ROOT/$OUT" ;; esac
 
 SCALY="${SCALY:-$(command -v scaly || true)}"
 [ -n "$SCALY" ] && [ -x "$SCALY" ] || { echo "release: FAIL — no scaly on the PATH (or \$SCALY)"; exit 1; }
+# the training runs start it from other directories
+case "$SCALY" in /*) ;; *) SCALY="$ROOT/$SCALY" ;; esac
 
 PROFDATA="${PROFDATA:-}"
 if [ -z "$PROFDATA" ]; then
@@ -129,7 +131,9 @@ export SP_LINE_TERM=lf
 train() { # the three runs with the engine $1
   ( cd "$TRAIN" && DAZZLE="$1" DAZZLE_REPO="$W/none" SCALY_HOME="$TRAIN" ./mkp ) > "$W/mkp.log" 2>&1 \
     || { tail -20 "$W/mkp.log"; return 1; }
-  ( cd "$TRAIN/docs" && DAZZLE="$1" ./html.sh && DAZZLE="$1" ./pdf.sh ) > "$W/docs.log" 2>&1 \
+  # html.sh runs the listings of the book with the tool, for their Run
+  # buttons, and stops without one: the tool is the one that builds here
+  ( cd "$TRAIN/docs" && DAZZLE="$1" SCALY="$SCALY" ./html.sh && DAZZLE="$1" ./pdf.sh ) > "$W/docs.log" 2>&1 \
     || { tail -20 "$W/docs.log"; return 1; }
 }
 echo "release: training"
