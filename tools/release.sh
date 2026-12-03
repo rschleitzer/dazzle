@@ -12,9 +12,10 @@
 #   git                to fetch the training material
 #
 # Two things a build machine may say:
-#   RELEASE_SYSTEM     the system's name in the archive (windows-arm64), where
-#                      the shell cannot tell: a bash emulated on an arm64
-#                      Windows reports x86_64
+#   RELEASE_SYSTEM     the system's name in the archive (windows-arm64), for
+#                      a machine this script takes for another: it asks
+#                      uname, and on Windows the registry -- a bash emulated
+#                      on an arm64 Windows reports x86_64
 #   RELEASE_SKIP       suites of step 5 this machine cannot run, by name
 #                      ("pdf rtf") -- said in the output, never silently
 #
@@ -78,8 +79,15 @@ case "$(uname -m)" in
   x86_64|amd64)  arch=x86_64 ;;
   *) echo "release: FAIL — unknown machine $(uname -m)"; exit 1 ;;
 esac
-# an x64 shell on an arm64 Windows reports the shell's machine, not the system's
-if [ "$os" = windows ] && [ "${PROCESSOR_ARCHITECTURE:-}" = ARM64 ]; then arch=arm64; fi
+# an x64 shell on an arm64 Windows reports the shell's machine, not the
+# system's, and its environment says AMD64 with it: the system's own
+# environment in the registry names the machine (as Scaly's install.ps1 asks)
+if [ "$os" = windows ]; then
+  native="$(MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' reg.exe query \
+      'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' /v PROCESSOR_ARCHITECTURE 2> /dev/null \
+    | tr -d '\r' | awk '$1 == "PROCESSOR_ARCHITECTURE" { print $NF }')"
+  if [ "${native:-${PROCESSOR_ARCHITECTURE:-}}" = ARM64 ]; then arch=arm64; fi
+fi
 [ "$os" = linux ] && [ "$arch" = arm64 ] && arch=aarch64
 SYSTEM="${RELEASE_SYSTEM:-$os-$arch}"
 
@@ -224,5 +232,9 @@ else
   ARCHIVE="$NAME.tar.gz"
   tar -czf "$OUT/$ARCHIVE" -C "$W" "$NAME"
 fi
-( cd "$OUT" && { command -v sha256sum > /dev/null 2>&1 && sha256sum "$ARCHIVE" || shasum -a 256 "$ARCHIVE"; } > "$ARCHIVE.sha256" )
+# two spaces before the name on every system: a sha256sum of Windows marks
+# the file as binary there (" *"), and a `shasum -c` elsewhere then looks for
+# a file of that name
+( cd "$OUT" && { command -v sha256sum > /dev/null 2>&1 && sha256sum "$ARCHIVE" || shasum -a 256 "$ARCHIVE"; } \
+    | sed 's/^\([0-9a-f]*\) \*/\1  /' > "$ARCHIVE.sha256" )
 echo "release: OK -> $OUT/$ARCHIVE ($(du -h "$OUT/$ARCHIVE" | cut -f1))"
