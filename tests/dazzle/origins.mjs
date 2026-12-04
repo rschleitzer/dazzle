@@ -39,7 +39,7 @@ if (!work) {
 // the directory, the name, and the directory of its font files as
 // tests/dazzle/pdf/run.sh has it
 const DOCUMENTS = [
-  [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'],
+  [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [origins, 'all', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);

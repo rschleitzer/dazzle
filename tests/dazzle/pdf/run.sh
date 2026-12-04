@@ -24,6 +24,12 @@
 # no font files at all, so that it does not depend on the fonts of the
 # machine.
 #
+# kern: kern? (ISO/IEC 10179 12.6.11) in a font whose pairs kern
+# (fonts/tiny-kern.ttf, the pdf package's): a paragraph that says nothing of
+# it, set with every character at its own advance, the same with kern?: #t,
+# whose pairs come closer so that it takes a word more into its first line,
+# and a sequence that kerns within a paragraph that does not.
+#
 # math: formulas made of the math flow objects (math-sequence, fraction,
 # script, fence, characters with their math class), in a line of text and
 # alone in their paragraphs, in a font with a MATH table: the synthetic
@@ -82,7 +88,8 @@
 # canvas: both again with -t canvas, the same pages as a page description
 # (JSON) a canvas draws, byte-diffed against its own golden -- and held
 # against the PDF of the same run: as many pages, and one text operation for
-# every text the PDF shows, so the two outputs are one layout.
+# every text the PDF shows (a string, or the array of a text that kerns), so
+# the two outputs are one layout.
 #
 # To freeze a new golden after a deliberate change: run with BLESS=1.
 
@@ -142,7 +149,7 @@ run_case() { # name [font directories]
   local pdf_pages json_pages pdf_texts json_texts
   pdf_pages=$(grep -ao '/Type /Page[^s]' "$WORK/$name.out.pdf" | wc -l)
   json_pages=$(grep -o '{"width":' "$WORK/$name.out.json" | wc -l)
-  pdf_texts=$(grep -ao ' Tj ET' "$WORK/$name.out.pdf" | wc -l)
+  pdf_texts=$(grep -ao ' T[jJ] ET' "$WORK/$name.out.pdf" | wc -l)
   json_texts=$(grep -o '\["text",' "$WORK/$name.out.json" | wc -l)
   if [ "$pdf_pages" -ne "$json_pages" ] || [ "$pdf_texts" -ne "$json_texts" ] || [ "$json_texts" -eq 0 ]; then
     echo "dazzle-pdf: FAIL $name (pdf $pdf_pages pages, $pdf_texts texts; canvas $json_pages pages, $json_texts texts)"
@@ -152,6 +159,7 @@ run_case() { # name [font directories]
 
 run_case book
 run_case fonts fonts
+run_case kern fonts
 run_case math mathfonts
 run_case goto
 run_case svg fonts
