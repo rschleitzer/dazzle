@@ -78,7 +78,11 @@
 # indirect -- indirect sosofos (12.5.1) in headers, footers and decoration
 # areas: what a procedure makes of the number of the page and of the pages
 # of the document (general-indirect-sosofo, number-indirect-sosofo), for
-# which the document is set once for its pages and run again with them.
+# which the document is set once for its pages and run again with them;
+# lastpage -- force-last-page (12.6.3): the blank page a page-sequence gets
+# where its last page is not the front or the back page asked for, with what
+# its model generates (blank-back-page-model, blank-front-page-model, or the
+# model the page would have).
 #
 # told/: stylesheets over told/doc.xml that are not set as they stand -- a
 # port with more than the regions that take it hold, content higher than its
