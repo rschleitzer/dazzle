@@ -43,6 +43,8 @@ const DOCUMENTS = [
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [origins, 'all', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
+// the elements of origins/all.sgml that its stylesheet makes paragraphs for
+const PARAGRAPHS = 'c empty note p pre title trim';
 const points = text => Array.from(text, c => c.codePointAt(0));
 
 const failures = [];
@@ -61,8 +63,10 @@ for (const [dir, name, fonts] of DOCUMENTS) {
   // the elements' own characters: [name, code points], in the document's order
   // (a record end as the one character it is: the system's line terminator
   // would write CR LF on Windows)
-  const elements = run(dir, fonts, ['-t', 'sgml', '-d', join(origins, 'text.dsl'), name + '.sgml'], { SP_LINE_TERM: 'lf' })
-    .toString('utf8').split('').slice(1).map(record => points(record.split('')[1]));
+  const records = run(dir, fonts, ['-t', 'sgml', '-d', join(origins, 'text.dsl'), name + '.sgml'], { SP_LINE_TERM: 'lf' })
+    .toString('utf8').split('').slice(1);
+  const names = records.map(record => record.split('')[0].toLowerCase());
+  const elements = records.map(record => points(record.split('')[1]));
 
   const plain = JSON.parse(readFileSync(plain_path, 'utf8'));
   const doc = JSON.parse(readFileSync(with_path, 'utf8'));
@@ -77,18 +81,27 @@ for (const [dir, name, fonts] of DOCUMENTS) {
   // how often each character of the document is set, outside a mode
   const set = new Map();
   const marked = new Map();
+  // the elements a paragraph of a line was made for
+  const paragraphs = new Set();
+  // the elements whose mark says a paragraph was made for them
+  const made = new Set();
   let in_mode = 0;
   doc.pages.forEach((page, p) => {
     const at = `${name} page ${p + 1}`;
     const covered = new Map();
-    for (const [element] of page.marks) {
+    for (const [element, , , paragraph] of page.marks) {
       if (!(element >= 0 && element < elements.length)) fail(`${at}: a mark of element ${element}, of ${elements.length}`);
       marked.set(element, (marked.get(element) || 0) + 1);
+      if (paragraph !== 0 && paragraph !== 1) fail(`${at}: the mark of element ${element} says ${paragraph} of its paragraph`);
+      if (paragraph === 1) made.add(element);
     }
     page.lines.forEach((line, l) => {
-      const [x, top, width, height, baseline, runs] = line;
+      const [x, top, width, height, baseline, runs, paragraph] = line;
       const here = `${at} line ${l + 1}`;
       total_lines++;
+      // the element the line's paragraph was made for, or -1
+      if (!Number.isInteger(paragraph) || paragraph < -1 || paragraph >= elements.length) fail(`${here}: the paragraph is element ${paragraph}, of ${elements.length}`);
+      if (paragraph >= 0) paragraphs.add(paragraph);
       if (!(height > 0 && baseline > top && baseline < top + height)) fail(`${here}: top ${top}, height ${height}, baseline ${baseline}`);
       if (!(width >= 0 && top >= 0 && top + height <= page.height)) fail(`${here}: not on its page`);
       let before = x;
@@ -129,6 +142,8 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       if (n !== points(page.ops[op][6]).length) fail(`${at}: operation ${op} has ${points(page.ops[op][6]).length} characters, its runs ${n}`);
   });
 
+  for (const e of paragraphs)
+    if (!made.has(e)) fail(`${name}: a line is of the paragraph of element ${e}, whose mark does not say a paragraph was made for it`);
   if (name !== 'all') continue;
   // every character once
   elements.forEach((own, element) => own.forEach((c, offset) => {
@@ -137,6 +152,11 @@ for (const [dir, name, fonts] of DOCUMENTS) {
     if (shown ? n !== 1 : n > 1) fail(`all: character ${offset} of element ${element} (U+${c.toString(16)}) is set ${n} times`);
   }));
   if (in_mode === 0) fail('all: nothing of the head of the pages is told apart as set in a mode');
+  // the paragraphs of all.sgml are made for these, and for no other element
+  // (one of them has no line: the empty one, which only its mark tells)
+  const makers = [...made].map(e => names[e]).filter((n, i, a) => a.indexOf(n) === i).sort().join(' ');
+  if (makers !== PARAGRAPHS) fail(`all: paragraphs are made for "${makers}", not for "${PARAGRAPHS}"`);
+  if (![...made].some(e => !paragraphs.has(e))) fail('all: no paragraph without a line is told by its mark alone');
   for (let element = 0; element < elements.length; element++)
     if (marked.get(element) !== 1) fail(`all: element ${element} is marked ${marked.get(element) || 0} times`);
   const golden = join(origins, 'all.expected.json');
