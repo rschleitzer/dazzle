@@ -47,7 +47,7 @@ if (!work) {
 // tests/dazzle/pdf/run.sh has it
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
-  [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [origins, 'all', ''],
+  [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [origins, 'all', ''], [origins, 'cells', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -63,6 +63,7 @@ function run(dir, fonts, args, more = {}) {
 }
 
 let total_lines = 0, total_runs = 0, total_characters = 0;
+let moded_lines = 0;
 for (const [dir, name, fonts] of DOCUMENTS) {
   const plain_path = join(work, name + '.json'), with_path = join(work, name + '.origins.json');
   run(dir, fonts, ['-t', 'canvas', '-o', plain_path, '-d', name + '.dsl', name + '.sgml']);
@@ -116,10 +117,15 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       read = line;
     }
     page.lines.forEach((line, l) => {
-      const [x, top, width, height, baseline, runs, paragraph, again] = line;
+      const [x, top, width, height, baseline, runs, paragraph, again, moded] = line;
       const here = `${at} line ${l + 1}`;
       total_lines++;
-      if (again !== undefined && again !== 1) fail(`${here}: says ${again} of being set again`);
+      // (0 only before a ninth number: the element a paragraph was made for in a mode)
+      if (again !== undefined && again !== 1 && !(again === 0 && moded !== undefined)) fail(`${here}: says ${again} of being set again`);
+      if (moded !== undefined) {
+        moded_lines++;
+        if (!Number.isInteger(moded) || moded < 0 || paragraph !== -1) fail(`${here}: a paragraph made in a mode for element ${moded}, beside the paragraph ${paragraph}`);
+      }
       if (again === 1) again_lines++;
       // the element the line's paragraph was made for, or -1
       if (!Number.isInteger(paragraph) || paragraph < -1 || paragraph >= elements.length) fail(`${here}: the paragraph is element ${paragraph}, of ${elements.length}`);
@@ -176,6 +182,19 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       fail(`book: ${twice.length} characters are set again and where they belong, of ${[...new Set(twice.map(c => names[Number(c.split(':')[0])]))].join(' ')}`);
   }
   if (name === 'all' && again_lines === 0) fail('all: no line of the head of the pages says it is set again');
+  if (name === 'cells') {
+    // The cells are made by the rule of their row: the paragraph of a cell
+    // is the cell's all the same -- of the one that has text of its own,
+    // of the one whose text is all in an element, and of the one that
+    // holds paragraphs (whose lines are those paragraphs'). The cell
+    // without content takes nothing: its paragraph stays the row's, and
+    // has no line.
+    const lines_of = n => [...paragraphs].filter(e => names[e] === n).length;
+    const made_for = n => [...made].filter(e => names[e] === n).length;
+    if (lines_of('c') !== 2 || made_for('c') !== 3 || lines_of('p') !== 4 || lines_of('r') !== 0 || made_for('r') !== 1)
+      fail(`cells: lines of the paragraphs of ${lines_of('c')} cells, ${lines_of('p')} paragraphs and ${lines_of('r')} rows; paragraphs made for ${[...made].map(e => names[e]).join(' ')}`);
+    for (const e of made) if (marked.get(e) !== 1) fail(`cells: the element ${e} (${names[e]}) a paragraph was made for is marked ${marked.get(e) || 0} times`);
+  }
   if (name !== 'all') continue;
   // every character once
   elements.forEach((own, element) => own.forEach((c, offset) => {
@@ -201,4 +220,6 @@ if (failures.length > 0) {
   for (const f of failures) console.log('dazzle-origins: FAIL ' + f);
   process.exit(1);
 }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${total_runs} runs, ${total_characters} characters of the documents at their place)`);
+// (the book sets the titles of its chapters and the first paragraphs of its items in a mode)
+if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place)`);

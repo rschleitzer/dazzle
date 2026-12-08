@@ -72,7 +72,14 @@ in a table of contents, at the head of pages -- has a run for each showing:
 a line that is set again (a header, a footer, the head of a table on the
 page the table goes on to) says so, and every mark says where its element
 begins among the lines, so that the showing where the document has the text
-is told from the others. The pages themselves are the same with and without it; the
+is told from the others. A line names the element its paragraph was made
+for, and that is the element whose text the paragraph is: a paragraph a
+rule makes for its element and fills with another element processed in a
+mode (a heading, which the rule of a section makes around its title; the
+first paragraph of a list item behind its bullet) names that other element,
+as one made in a mode; a paragraph a rule makes and fills with what a
+descendant holds (the cell of a table made by the rule of its row) is that
+descendant's, and is marked as beginning there. The pages themselves are the same with and without it; the
 format is described at `write_canvas` in
 `packages/dazzle/*/dazzle/PdfFOTBuilder.scaly`.
 
