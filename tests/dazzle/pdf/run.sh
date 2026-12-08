@@ -39,7 +39,8 @@
 #
 # goto: links within the document -- a contents whose entries go to their
 # sections, each on a page of its own (node-list-address): a destination
-# named where each section begins, each entry a link to it.
+# named where each section begins, after the section's ID, each entry a link
+# to it.
 #
 # outline: the bookmarks of the file -- every paragraph with a
 # heading-level above 0 is an entry going to its first line, and the entries

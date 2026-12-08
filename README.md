@@ -44,8 +44,10 @@ whose contents are cut off, told as too much, or go on in further areas, and
 may be turned by quarter turns and scaled. What a page model generates and
 what its decoration areas are made of is worked out for each page sequence,
 with the node that is the current one where it is made.
-Links within the document go to where the node they address begins, and the
-file has an outline, the bookmarks a reader shows beside the pages: every
+Links within the document go to where the node they address begins; such a
+destination is named after the element's ID where it has one, so that files set
+from one document name it alike and a link from outside can say `file.pdf#id`.
+The file has an outline, the bookmarks a reader shows beside the pages: every
 paragraph with a `heading-level` above 0 (the characteristic of the RTF
 backend, which the DocBook stylesheets set on every title) is an entry that
 goes to its first line. The entries nest as the elements they were made
