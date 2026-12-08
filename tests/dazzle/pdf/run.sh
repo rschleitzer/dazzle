@@ -41,6 +41,14 @@
 # sections, each on a page of its own (node-list-address): a destination
 # named where each section begins, each entry a link to it.
 #
+# outline: the bookmarks of the file -- every paragraph with a
+# heading-level above 0 is an entry going to its first line, and the entries
+# nest as the elements do although every heading says level 1: the
+# contents, made under the book's title, under the title before the parts; a
+# part's title made in a mode; a chapter's and a section's made by the rule
+# of their title element, whose entry then stands for the chapter; a title
+# outside ASCII; white space as one space; an empty title no entry.
+#
 # svg: an external graphic that is SVG (drawing.svg), drawn as the page's
 # own rectangles, lines and text at the size it is set at, its text in the
 # fonts of fonts/ (a family list whose first name no file has).
@@ -170,6 +178,7 @@ run_case fonts fonts
 run_case kern fonts
 run_case math mathfonts
 run_case goto
+run_case outline
 run_case svg fonts
 run_case shapes fonts
 run_case areas

@@ -44,6 +44,13 @@ whose contents are cut off, told as too much, or go on in further areas, and
 may be turned by quarter turns and scaled. What a page model generates and
 what its decoration areas are made of is worked out for each page sequence,
 with the node that is the current one where it is made.
+Links within the document go to where the node they address begins, and the
+file has an outline, the bookmarks a reader shows beside the pages: every
+paragraph with a `heading-level` above 0 (the characteristic of the RTF
+backend, which the DocBook stylesheets set on every title) is an entry that
+goes to its first line. The entries nest as the elements they were made
+under do, not by their level: the DocBook stylesheets give a book's title,
+its parts and its chapters all level 1.
 An area whose content is too much is told with the page and with where the
 area is on it, so that one of several is told from the others. The exit code
 of a run that sets pages is 1 after any error: one of the document, one of
