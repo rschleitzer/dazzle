@@ -163,10 +163,13 @@ run_case() { # name [font directories]
     exit 1
   fi
   local pdf_pages json_pages pdf_texts json_texts
-  pdf_pages=$(grep -ao '/Type /Page[^s]' "$WORK/$name.out.pdf" | wc -l)
-  json_pages=$(grep -o '{"width":' "$WORK/$name.out.json" | wc -l)
-  pdf_texts=$(grep -ao ' T[jJ] ET' "$WORK/$name.out.pdf" | wc -l)
-  json_texts=$(grep -o '\["text",' "$WORK/$name.out.json" | wc -l)
+  # counted byte for byte: under a UTF-8 locale grep passes over a line of
+  # the PDF whose bytes are no UTF-8 (a standard font's string in code page
+  # 1252), and a text there went uncounted
+  pdf_pages=$(LC_ALL=C grep -ao '/Type /Page[^s]' "$WORK/$name.out.pdf" | wc -l)
+  json_pages=$(LC_ALL=C grep -o '{"width":' "$WORK/$name.out.json" | wc -l)
+  pdf_texts=$(LC_ALL=C grep -ao ' T[jJ] ET' "$WORK/$name.out.pdf" | wc -l)
+  json_texts=$(LC_ALL=C grep -o '\["text",' "$WORK/$name.out.json" | wc -l)
   if [ "$pdf_pages" -ne "$json_pages" ] || [ "$pdf_texts" -ne "$json_texts" ] || [ "$json_texts" -eq 0 ]; then
     echo "dazzle-pdf: FAIL $name (pdf $pdf_pages pages, $pdf_texts texts; canvas $json_pages pages, $json_texts texts)"
     exit 1
