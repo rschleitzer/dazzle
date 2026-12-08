@@ -20,7 +20,14 @@
 //  - a run of an element IS that element's characters at the run's offset --
 //    the text of the operation one for one, and nothing but white space
 //    where the run is a space;
-//  - a mark names an element of the document.
+//  - a mark names an element of the document, and says where it begins
+//    among the lines of its page: in one of them, or before one -- the
+//    marks in the order the page is read in;
+//  - a line set again (a header, a footer, the head of a table on a later
+//    page) says so, and no other does: in `book` the head of the table is
+//    set again on the page its table goes on to, the same characters as
+//    where the table begins, and the header and the footer of every page;
+//    in `all` the head of the pages.
 // And for origins/all.sgml, where every way text gets onto a page is used
 // once: every character of the document that is no white space and no soft
 // hyphen has exactly ONE place outside the head of the pages, every element
@@ -86,19 +93,34 @@ for (const [dir, name, fonts] of DOCUMENTS) {
   // the elements whose mark says a paragraph was made for them
   const made = new Set();
   let in_mode = 0;
+  // the lines set again, and the characters of the document in them and
+  // in the others
+  let again_lines = 0;
+  const again_set = new Set(), first_set = new Set();
   doc.pages.forEach((page, p) => {
     const at = `${name} page ${p + 1}`;
     const covered = new Map();
-    for (const [element, , , paragraph] of page.marks) {
+    let read = 0;
+    for (const [element, mx, , paragraph, line, within] of page.marks) {
       if (!(element >= 0 && element < elements.length)) fail(`${at}: a mark of element ${element}, of ${elements.length}`);
       marked.set(element, (marked.get(element) || 0) + 1);
       if (paragraph !== 0 && paragraph !== 1) fail(`${at}: the mark of element ${element} says ${paragraph} of its paragraph`);
       if (paragraph === 1) made.add(element);
+      // where it begins among the lines: in the line (which is there, and
+      // the mark in it), or before it -- or behind the last line
+      const there = page.lines[line];
+      if (!Number.isInteger(line) || line < 0 || line > page.lines.length || (within !== 0 && within !== 1)
+        || (within === 1 && !(there && mx >= there[0] && mx <= there[0] + there[2] + 1)))
+        fail(`${at}: the mark of element ${element} is ${within === 1 ? 'in' : 'before'} line ${line} of ${page.lines.length}`);
+      if (line < read) fail(`${at}: the mark of element ${element} at line ${line} comes behind one at line ${read}`);
+      read = line;
     }
     page.lines.forEach((line, l) => {
-      const [x, top, width, height, baseline, runs, paragraph] = line;
+      const [x, top, width, height, baseline, runs, paragraph, again] = line;
       const here = `${at} line ${l + 1}`;
       total_lines++;
+      if (again !== undefined && again !== 1) fail(`${here}: says ${again} of being set again`);
+      if (again === 1) again_lines++;
       // the element the line's paragraph was made for, or -1
       if (!Number.isInteger(paragraph) || paragraph < -1 || paragraph >= elements.length) fail(`${here}: the paragraph is element ${paragraph}, of ${elements.length}`);
       if (paragraph >= 0) paragraphs.add(paragraph);
@@ -133,6 +155,7 @@ for (const [dir, name, fonts] of DOCUMENTS) {
           const same = text ? (c === text[k] || c === 0xFFFC) : SPACE.has(c);
           if (!same) { fail(`${here}: run ${JSON.stringify(r)} is not the characters of element ${element} at ${offset}`); break; }
           total_characters++;
+          (again === 1 ? again_set : first_set).add(element + ':' + (offset + k));
           if (mode) in_mode++;
           else set.set(element + ':' + (offset + k), (set.get(element + ':' + (offset + k)) || 0) + 1);
         }
@@ -144,6 +167,15 @@ for (const [dir, name, fonts] of DOCUMENTS) {
 
   for (const e of paragraphs)
     if (!made.has(e)) fail(`${name}: a line is of the paragraph of element ${e}, whose mark does not say a paragraph was made for it`);
+  if (name === 'book') {
+    // a header and a footer on every page; and the head of the table
+    // again: characters of the document that are set where it begins too
+    if (again_lines < 2 * doc.pages.length) fail(`book: ${again_lines} lines set again on ${doc.pages.length} pages`);
+    const twice = [...again_set].filter(c => first_set.has(c));
+    if (twice.length === 0 || twice.some(c => names[Number(c.split(':')[0])] !== 'c'))
+      fail(`book: ${twice.length} characters are set again and where they belong, of ${[...new Set(twice.map(c => names[Number(c.split(':')[0])]))].join(' ')}`);
+  }
+  if (name === 'all' && again_lines === 0) fail('all: no line of the head of the pages says it is set again');
   if (name !== 'all') continue;
   // every character once
   elements.forEach((own, element) => own.forEach((c, offset) => {

@@ -67,7 +67,12 @@ which characters of the document it is — the element by its index among the
 document's elements and the offset among that element's own characters. A
 program that edits the document on the page it is set on needs both ways:
 from a place on the page to the character there, and from a character to
-its place. The pages themselves are the same with and without it; the
+its place. Text a stylesheet shows more than once -- a title in its heading,
+in a table of contents, at the head of pages -- has a run for each showing:
+a line that is set again (a header, a footer, the head of a table on the
+page the table goes on to) says so, and every mark says where its element
+begins among the lines, so that the showing where the document has the text
+is told from the others. The pages themselves are the same with and without it; the
 format is described at `write_canvas` in
 `packages/dazzle/*/dazzle/PdfFOTBuilder.scaly`.
 
