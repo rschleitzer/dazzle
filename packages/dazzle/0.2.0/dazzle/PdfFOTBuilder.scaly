@@ -1743,6 +1743,30 @@ define PdfFOTBuilder
     var found_source: int
     var found_at: int
     var found_chars: int
+    ; --- kept between two calls (a host that keeps the engine) -----------------
+    ; whether the page description has its pages apart (--apart)
+    var apart: bool
+    ; whether the builder stays when its pages are written, to set them
+    ; again for a text that is another (retype)
+    var kept: bool
+    ; the text nodes in the order they were made, and for each where its
+    ; text is in the pool and its place in `text_nodes`, in the pool's
+    ; order: a node whose text was made anew has a second pair, behind
+    var text_nodes: ref[Array[ref[PdfNode]?]]
+    var text_index: ref[PdfInts]
+    ; the pages as they were written last (what `pages` and `page_ops` were)
+    var prev_pages: ref[PdfInts]
+    var prev_ops: ref[PdfInts]
+    ; only the pages of `changed` are written, which are their numbers
+    var partial: bool
+    var changed: ref[PdfInts]
+    ; where in the pool the text is that the last retype made
+    var retyped_from: int
+    var retyped_to: int
+    ; what retype looks at: the nodes with text of the element (their
+    ; places in `text_nodes`), and for each the own characters of the run
+    ; it shows (from, to; -1: none of it)
+    var retype_nodes: ref[PdfInts]
     ; --- the flow-object bracket ---------------------------------------------
     ; the characteristics of the NEXT flow object, the snapshots of the open
     ; ones, and the snapshot of `next` while it is unchanged
@@ -1999,7 +2023,8 @@ define PdfFOTBuilder
     {
         let f host.allocate(sizeof PdfFOTBuilder, alignof PdfFOTBuilder) as pointer[PdfFOTBuilder]
         f.host := host
-        f.out_name := out_name
+        ; (on the builder's page: the name is there as long as the builder)
+        f.out_name := String^host(out_name)
         f.canvas := canvas
         f.pool := Array[u8]^host()
         f.hyphen_at := 0 - 1
@@ -2017,6 +2042,17 @@ define PdfFOTBuilder
         f.found_source := 0 - 1
         f.found_at := 0
         f.found_chars := 0
+        f.apart := false
+        f.kept := false
+        f.text_nodes := Array[ref[PdfNode]?]^host()
+        f.text_index := PdfInts.make(host)
+        f.prev_pages := PdfInts.make(host)
+        f.prev_ops := PdfInts.make(host)
+        f.partial := false
+        f.changed := PdfInts.make(host)
+        f.retyped_from := 0
+        f.retyped_to := 0
+        f.retype_nodes := PdfInts.make(host)
         f.next := PdfChars()
         f.stack := Array[ref[PdfChars]?]^host()
         f.depth := 0
@@ -2781,6 +2817,36 @@ define PdfFOTBuilder
             joined := last
             run_at := last.text_at as size_t
         }
+        var flags 0
+        if this.node_modes.count > 0 and this.node_modes.at(this.node_modes.count - 1) <> 0
+            flags := PSF_MODE
+        this.put_characters(s, element, offset, verbatim, run_at, flags)
+        let length this.pool.get_length() - at
+        if length = 0
+            return
+        if joined <> null
+        {
+            let j joined as ref[PdfNode]
+            j.text_length := j.text_length + (length as int)
+            return
+        }
+        let n this.add(PN_TEXT)
+        n.text_at := at as int
+        n.text_length := length as int
+        ; (found again by where its text is: retype)
+        if this.origins
+        {
+            this.text_index.push(at as int)
+            this.text_index.push(this.text_nodes.get_length() as int)
+            this.text_nodes.add(n)
+        }
+    }
+
+    ; The characters into the pool, as the text of a run that began at
+    ; `run_at` there; with an element, each noted as the one it is of the
+    ; element's own, `offset` the first.
+    procedure put_characters(mutable this: ref[PdfFOTBuilder], s: Slice[u32], element: int, offset: int, verbatim: bool, run_at: size_t, flags: int)
+    {
         var i: size_t 0
         while i < s.length
         {
@@ -2822,23 +2888,11 @@ define PdfFOTBuilder
             if element >= 0
             {
                 if this.pool.get_length() > before
-                    this.note_source(before as int, element, from)
+                    this.note_source(before as int, element, from, flags)
                 else if ch = 0x20 or ch = 0x09 or ch = 0x0A or ch = 0x0D
                     this.note_collapsed(element, from)
             }
         }
-        let length this.pool.get_length() - at
-        if length = 0
-            return
-        if joined <> null
-        {
-            let j joined as ref[PdfNode]
-            j.text_length := j.text_length + (length as int)
-            return
-        }
-        let n this.add(PN_TEXT)
-        n.text_at := at as int
-        n.text_length := length as int
     }
 
     ; One space, unless the run so far ends in one.
@@ -2986,12 +3040,9 @@ define PdfFOTBuilder
     ; The text in the pool from `at` on is ONE character of the document:
     ; the one at `offset` among `element`'s own. Where it goes on from the
     ; source before it, in the pool and in the document, it is that source.
-    procedure note_source(mutable this: ref[PdfFOTBuilder], at: int, element: int, offset: int)
+    procedure note_source(mutable this: ref[PdfFOTBuilder], at: int, element: int, offset: int, flags: int)
     {
         let bytes (this.pool.get_length() as int) - at
-        var flags 0
-        if this.node_modes.count > 0 and this.node_modes.at(this.node_modes.count - 1) <> 0
-            flags := PSF_MODE
         let last this.sources.count - PSRC_SIZE
         if last >= 0 and this.sources.at(last) + this.sources.at(last + 1) = at and this.sources.at(last + 2) = element and this.sources.at(last + 3) + this.sources.at(last + 4) = offset and this.sources.at(last + 5) = flags
         {
@@ -3956,24 +4007,7 @@ define PdfFOTBuilder
     ; be written.
     procedure finish(mutable this: ref[PdfFOTBuilder]) returns bool
     {
-        this.measuring := true
-        this.layout()
-        ; the pages of the elements as the first pass found them: every
-        ; later pass starts from them
-        let host this.host
-        let known &Array[int]^host()
-        var e: size_t 0
-        while e < this.element_page.get_length()
-        {
-            known.add(this.element_page[e])
-            e := e + 1
-        }
-        this.balance_columns(known)
-        ; the fonts found stay with the document, the pages are set again
-        this.doc.clear()
-        this.measuring := false
-        this.restore_pages(known)
-        this.layout()
+        this.set_pages()
         if this.locations_path.get_length() > 0 and this.write_locations() = false
             return false
         if this.canvas
@@ -3981,6 +4015,28 @@ define PdfFOTBuilder
         this.write_pages()
         this.write_outline()
         this.doc.write(this.out_name)
+    }
+
+    ; The tree laid out twice: the pages are set.
+    procedure set_pages(mutable this: ref[PdfFOTBuilder])
+    {
+        this.measuring := true
+        this.layout()
+        ; the pages of the elements as the first pass found them: every
+        ; later pass starts from them
+        var known Array[int]()
+        var e: size_t 0
+        while e < this.element_page.get_length()
+        {
+            known.add(this.element_page[e])
+            e := e + 1
+        }
+        this.balance_columns(&known)
+        ; the fonts found stay with the document, the pages are set again
+        this.doc.clear()
+        this.measuring := false
+        this.restore_pages(&known)
+        this.layout()
     }
 
     procedure restore_pages(mutable this: ref[PdfFOTBuilder], known: ref[Array[int]])
@@ -4104,6 +4160,370 @@ define PdfFOTBuilder
     procedure set_origins(mutable this: ref[PdfFOTBuilder])
     {
         this.origins := true
+    }
+
+    ; The page description has its pages apart (write_canvas).
+    procedure set_apart(mutable this: ref[PdfFOTBuilder])
+    {
+        this.apart := true
+    }
+
+    ; The builder stays when its pages are written: a host that keeps the
+    ; engine between two calls has it set them again (retype).
+    procedure keep(mutable this: ref[PdfFOTBuilder])
+    {
+        this.kept := true
+    }
+
+    ; --- a text of the document is another, and the pages are set again -----
+    ;
+    ; For a host that keeps the engine between two calls and edits the
+    ; document (web/engine.scaly, dazzle_type). The builder has the tree of
+    ; flow objects the stylesheet made of the document; where a key changed
+    ; the text of an element and nothing else, that tree is the same but
+    ; for the characters of some of its texts. So no stylesheet is
+    ; evaluated and no document parsed: the texts are made anew, the tree
+    ; is laid out again, and the pages that are other than they were are
+    ; written. What the stylesheet would have made otherwise of the new
+    ; text -- a title in a table of contents it sets as a string, a rule
+    ; that asks for the text -- is not seen here: it comes with the next
+    ; run of the whole document, and so this is for the time between a key
+    ; and that run.
+
+    ; the place in `text_nodes` of the node whose text has the byte at `at`
+    ; of the pool, -1 for none
+    function text_node_at(this: ref[PdfFOTBuilder], at: int) returns int
+    {
+        var low 0
+        var high this.text_index.count / 2
+        while low < high
+        {
+            let middle (low + high) / 2
+            if this.text_index.at(middle * 2) <= at
+                low := middle + 1
+            else
+                high := middle
+        }
+        if low = 0
+            return 0 - 1
+        let i this.text_index.at((low - 1) * 2 + 1)
+        let n this.text_nodes[i as size_t] as ref[PdfNode]
+        if at < n.text_at or at >= n.text_at + n.text_length
+            return 0 - 1
+        i
+    }
+
+    ; The own characters of `element` from `from` on, `count` of them --
+    ; ALL its text between two of its child elements, or between one and an
+    ; end of it -- are now `text`. Answers 0 when the texts of the tree are
+    ; made anew; 1 when that cannot be done here and nothing was changed:
+    ; the run shows nowhere (it was empty, or its element makes no text), or
+    ; in pieces, or the characters given are not a whole run.
+    procedure retype(mutable this: ref[PdfFOTBuilder], element: int, from: int, count: int, text: Slice[u32]) returns int
+    {
+        if this.origins = false or element < 0
+            return 1
+        let to from + count
+        let delta (text.length as int) - count
+        ; --- the nodes that have text of the element in the run or behind it
+        this.retype_nodes.cut(0)
+        let old this.sources.count
+        var shown false
+        var s 0
+        while s < old
+        {
+            if this.sources.at(s + 2) = element
+            {
+                let o this.sources.at(s + 3)
+                let end o + this.sources.at(s + 4)
+                var inside false
+                if o >= from and end <= to
+                    inside := true
+                else if o < to and end > from
+                    return 1
+                if inside or o >= to
+                {
+                    let node this.text_node_at(this.sources.at(s))
+                    if node < 0
+                        return 1
+                    var last this.retype_nodes.count - 4
+                    if last < 0 or this.retype_nodes.at(last) <> node
+                    {
+                        this.retype_nodes.push(node)
+                        this.retype_nodes.push(0 - 1)
+                        this.retype_nodes.push(0 - 1)
+                        ; 1: the run is behind it in this node; 2: something
+                        ; else came behind the run
+                        this.retype_nodes.push(0)
+                        last := this.retype_nodes.count - 4
+                    }
+                    if inside
+                    {
+                        ; (the run twice in one text: not here)
+                        if this.retype_nodes.at(last + 3) = 2
+                            return 1
+                        if this.retype_nodes.at(last + 1) < 0 or o < this.retype_nodes.at(last + 1)
+                            this.retype_nodes.put(last + 1, o)
+                        if end > this.retype_nodes.at(last + 2)
+                            this.retype_nodes.put(last + 2, end)
+                        this.retype_nodes.put(last + 3, 1)
+                        shown := true
+                    }
+                    else if this.retype_nodes.at(last + 3) = 1
+                        this.retype_nodes.put(last + 3, 2)
+                }
+            }
+            else if this.retype_nodes.count > 0
+            {
+                ; text of another element behind the run, in the same node
+                let last this.retype_nodes.count - 4
+                if this.retype_nodes.at(last + 3) = 1
+                {
+                    let n this.text_nodes[this.retype_nodes.at(last) as size_t] as ref[PdfNode]
+                    let at this.sources.at(s)
+                    if at >= n.text_at and at < n.text_at + n.text_length
+                        this.retype_nodes.put(last + 3, 2)
+                }
+            }
+            s := s + PSRC_SIZE
+        }
+        if shown = false
+            return 1
+        ; two texts that show pieces of the run, not each the run: not here
+        var a 0
+        while a < this.retype_nodes.count
+        {
+            var b a + 4
+            while b < this.retype_nodes.count
+            {
+                if this.retype_nodes.at(a + 1) >= 0 and this.retype_nodes.at(b + 1) >= 0
+                {
+                    if this.retype_nodes.at(a + 2) <= this.retype_nodes.at(b + 1) or this.retype_nodes.at(b + 2) <= this.retype_nodes.at(a + 1)
+                        return 1
+                }
+                b := b + 4
+            }
+            a := a + 4
+        }
+        ; --- each of them made anew, at the end of the pool
+        this.retyped_from := this.pool.get_length() as int
+        var k 0
+        while k < this.retype_nodes.count
+        {
+            let index this.retype_nodes.at(k)
+            let n this.text_nodes[index as size_t] as ref[PdfNode]
+            let verbatim n.chars.asis or n.chars.preserve
+            let old_at n.text_at
+            let old_end n.text_at + n.text_length
+            let new_at this.pool.get_length()
+            ; where the run began in this text: behind `from` what came
+            ; before was not set (white space a rule takes off the
+            ; beginning of what it processes), and is not now
+            var skip: size_t 0
+            if this.retype_nodes.at(k + 1) >= 0 and this.retype_nodes.at(k + 1) > from
+            {
+                while skip < text.length and (text[skip] = 0x20 or text[skip] = 0x09 or text[skip] = 0x0A or text[skip] = 0x0D)
+                    skip := skip + 1
+            }
+            ; ... and where it ended before `to`, the same at its end
+            var keep text.length
+            if this.retype_nodes.at(k + 1) >= 0 and this.retype_nodes.at(k + 2) < to
+            {
+                while keep > skip and (text[keep - 1] = 0x20 or text[keep - 1] = 0x09 or text[keep - 1] = 0x0A or text[keep - 1] = 0x0D)
+                    keep := keep - 1
+            }
+            var replaced false
+            var i old_at
+            ; the first source that reaches into the text
+            var low 0
+            var high old / PSRC_SIZE
+            while low < high
+            {
+                let middle (low + high) / 2
+                if this.sources.at(middle * PSRC_SIZE) + this.sources.at(middle * PSRC_SIZE + 1) <= old_at
+                    low := middle + 1
+                else
+                    high := middle
+            }
+            var q low * PSRC_SIZE
+            while q < old and this.sources.at(q) < old_end
+            {
+                let at this.sources.at(q)
+                let bytes this.sources.at(q + 1)
+                let of this.sources.at(q + 2)
+                let o this.sources.at(q + 3)
+                let chars this.sources.at(q + 4)
+                let flags this.sources.at(q + 5)
+                ; what is of no element, before it
+                while i < at
+                {
+                    this.pool.add(this.pool[i as size_t])
+                    i := i + 1
+                }
+                if of = element and o >= from and o + chars <= to
+                {
+                    if replaced = false
+                    {
+                        this.put_characters(text.subslice(skip, keep), element, from + (skip as int), verbatim, new_at, flags & PSF_MODE)
+                        replaced := true
+                    }
+                }
+                else
+                {
+                    let put this.pool.get_length() as int
+                    var j at
+                    while j < at + bytes
+                    {
+                        this.pool.add(this.pool[j as size_t])
+                        j := j + 1
+                    }
+                    var moved o
+                    if of = element and o >= to
+                        moved := o + delta
+                    this.sources.push(put)
+                    this.sources.push(bytes)
+                    this.sources.push(of)
+                    this.sources.push(moved)
+                    this.sources.push(chars)
+                    this.sources.push(flags)
+                }
+                ; (the source of the text that no node has any more)
+                this.sources.put(q + 2, 0 - 2)
+                i := at + bytes
+                q := q + PSRC_SIZE
+            }
+            while i < old_end
+            {
+                this.pool.add(this.pool[i as size_t])
+                i := i + 1
+            }
+            n.text_at := new_at as int
+            n.text_length := (this.pool.get_length() - new_at) as int
+            this.text_index.push(new_at as int)
+            this.text_index.push(index)
+            k := k + 4
+        }
+        this.retyped_to := this.pool.get_length() as int
+        this.found_source := 0 - 1
+        this.found_at := 0
+        this.found_chars := 0
+        0
+    }
+
+    ; The pages set again, and those that are other than they were written
+    ; -- the page description with its pages apart, only they in it. False
+    ; when it cannot be written.
+    procedure set_again(mutable this: ref[PdfFOTBuilder]) returns bool
+    {
+        ; what was written is what the pages are held against
+        this.hold_pages(this.pages, this.page_ops, this.prev_pages, this.prev_ops)
+        ; Once, with the pages the elements began on: where they begin on
+        ; those pages again, that is what a second pass makes of what a
+        ; first one found (without column sets, which are balanced
+        ; between the two) ...
+        var once false
+        if this.set_count = 0
+        {
+            var before Array[int]()
+            var e: size_t 0
+            while e < this.element_page.get_length()
+            {
+                before.add(this.element_page[e])
+                e := e + 1
+            }
+            this.doc.clear()
+            this.measuring := false
+            this.layout()
+            once := this.set_count = 0 and before.get_length() = this.element_page.get_length()
+            e := 0
+            while once and e < before.get_length()
+            {
+                if before[e] <> this.element_page[e]
+                    once := false
+                e := e + 1
+            }
+        }
+        ; ... and else as a builder sets its pages the first time
+        if once = false
+        {
+            this.element_page.clear()
+            this.set_pages()
+        }
+        this.changed.cut(0)
+        let n this.pages.count / PPG_SIZE
+        var p 0
+        while p < n
+        {
+            if this.same_page(p) = false
+                this.changed.push(p)
+            p := p + 1
+        }
+        this.partial := true
+        this.apart := true
+        this.write_canvas()
+    }
+
+    ; the pages written become those the next ones are held against, and
+    ; what held those is written into
+    procedure hold_pages(mutable this: ref[PdfFOTBuilder], written: ref[PdfInts], written_ops: ref[PdfInts], free: ref[PdfInts], free_ops: ref[PdfInts])
+    {
+        this.prev_pages := written
+        this.prev_ops := written_ops
+        this.pages := free
+        this.page_ops := free_ops
+    }
+
+    ; Whether a page is what it was when the pages were written last: the
+    ; same operations, a text the same characters -- but none of them made
+    ; anew, which are another place in the document even where they read
+    ; the same.
+    function same_page(this: ref[PdfFOTBuilder], page: int) returns bool
+    {
+        let p page * PPG_SIZE
+        if p >= this.prev_pages.count
+            return false
+        if this.pages.at(p) <> this.prev_pages.at(p) or this.pages.at(p + 1) <> this.prev_pages.at(p + 1) or this.pages.at(p + 2) <> this.prev_pages.at(p + 2) or this.pages.at(p + 3) <> this.prev_pages.at(p + 3) or this.pages.at(p + 5) <> this.prev_pages.at(p + 5)
+            return false
+        var k this.pages.at(p + 4)
+        var q this.prev_pages.at(p + 4)
+        let end k + this.pages.at(p + 5)
+        while k < end
+        {
+            let kind this.page_ops.at(k)
+            if kind <> this.prev_ops.at(q)
+                return false
+            var f 1
+            while f < POP_SIZE
+            {
+                let now this.page_ops.at(k + f)
+                let was this.prev_ops.at(q + f)
+                if now <> was
+                {
+                    ; a text elsewhere in the pool (what the layout makes
+                    ; up, a page number, it puts there anew each time)
+                    if kind <> POP_TEXT or f <> 6
+                        return false
+                    if now >= this.retyped_from and now < this.retyped_to
+                        return false
+                    let length this.page_ops.at(k + 7)
+                    if length <> this.prev_ops.at(q + 7)
+                        return false
+                    var i 0
+                    while i < length
+                    {
+                        if this.pool[(now + i) as size_t] <> this.pool[(was + i) as size_t]
+                            return false
+                        i := i + 1
+                    }
+                }
+                else if kind = POP_TEXT and f = 6 and now >= this.retyped_from and now < this.retyped_to
+                    return false
+                f := f + 1
+            }
+            k := k + POP_SIZE
+            q := q + POP_SIZE
+        }
+        true
     }
 
     ; Where the elements with an ID begin, as JSON, in the order of the
@@ -4252,9 +4672,67 @@ define PdfFOTBuilder
     ;           document is where the document has it.
     procedure write_canvas(mutable this: ref[PdfFOTBuilder]) returns bool
     {
-        let host this.host
-        let out &Array[u8]^host()
-        out.add("{\"format\":\"dazzle-pages\",\"version\":1,\"fonts\":[")
+        var out Array[u8]()
+        var lines Array[u8]()
+        var marks Array[u8]()
+        if this.apart
+        {
+            ; THE PAGES APART (--apart, version 2): a line for what the
+            ; pages share -- the fonts, the images, and how many pages
+            ; there are --, and behind it a line for each page, which
+            ; begins with the page's number from 0. A reader that keeps the
+            ; pages it has holds each line against the one it read last and
+            ; reads those that are other. Where the pages were set again
+            ; for a text that is another (retype), only the pages that are
+            ; other than they were have a line.
+            this.json_head(&out, 2)
+            out.add("],\"pages\":")
+            this.json_int(&out, this.pages.count / PPG_SIZE)
+            out.add("}\n")
+            if this.partial
+            {
+                var c 0
+                while c < this.changed.count
+                {
+                    this.json_page(&out, &lines, &marks, this.changed.at(c) * PPG_SIZE, this.changed.at(c))
+                    out.add(0x0A)
+                    c := c + 1
+                }
+            }
+            else
+            {
+                var p 0
+                while p < this.pages.count
+                {
+                    this.json_page(&out, &lines, &marks, p, p / PPG_SIZE)
+                    out.add(0x0A)
+                    p := p + PPG_SIZE
+                }
+            }
+        }
+        else
+        {
+            this.json_head(&out, 1)
+            out.add("],\"pages\":[")
+            var p 0
+            while p < this.pages.count
+            {
+                if p > 0
+                    out.add(0x2C)
+                this.json_page(&out, &lines, &marks, p, 0 - 1)
+                p := p + PPG_SIZE
+            }
+            out.add("]}\n")
+        }
+        File.write_from_string(this.out_name, String(out.get_buffer() as pointer[const_char], out.get_length()))
+    }
+
+    ; What the pages of the description share, up to the end of its images.
+    procedure json_head(mutable this: ref[PdfFOTBuilder], mutable out: ref[Array[u8]], version: int)
+    {
+        out.add("{\"format\":\"dazzle-pages\",\"version\":")
+        this.json_int(out, version)
+        out.add(",\"fonts\":[")
         var font 0
         let fonts this.font_count()
         while font < fonts
@@ -4315,131 +4793,131 @@ define PdfFOTBuilder
             else
                 i := i + PIM_SIZE
         }
-        out.add("],\"pages\":[")
-        let lines &Array[u8]^host()
-        let marks &Array[u8]^host()
-        var p 0
-        while p < this.pages.count
+    }
+
+    ; The page at p of `pages`; with a number, the page says it first.
+    procedure json_page(mutable this: ref[PdfFOTBuilder], mutable out: ref[Array[u8]], mutable lines: ref[Array[u8]], mutable marks: ref[Array[u8]], p: int, number: int)
+    {
+        if number >= 0
         {
-            if p > 0
-                out.add(0x2C)
+            out.add("{\"page\":")
+            this.json_int(out, number)
+            out.add(",\"width\":")
+        }
+        else
             out.add("{\"width\":")
-            this.json_int(out, this.pages.at(p))
-            out.add(",\"height\":")
-            this.json_int(out, this.pages.at(p + 1))
-            out.add(",\"ops\":[")
-            var k this.pages.at(p + 4)
-            let end k + this.pages.at(p + 5)
-            var first true
-            ; with the origins: the lines and the marks of the page, collected
-            ; while its operations are written; `written` is the place of the
-            ; next operation in "ops"
-            lines.clear()
-            marks.clear()
-            var written 0
-            var in_line false
-            ; the element of the paragraph the line open now is of, and
-            ; whether the line is set again
-            var line_element 0 - 1
-            var line_again 0
-            ; how many lines of the page were begun
-            var begun 0
-            ; the operations to come that draw a box of the line
-            var boxed 0
-            while k < end
-            {
-                let kind this.page_ops.at(k)
-                if kind = POP_LINE_BEGIN
-                {
-                    if in_line
-                        this.json_line_end(lines, line_element, line_again)
-                    line_element := this.page_ops.at(k + 6) - 1
-                    line_again := this.page_ops.at(k + 7)
-                    begun := begun + 1
-                    if lines.get_length() > 0
-                        lines.add(0x2C)
-                    lines.add(0x5B)
-                    this.json_ints(lines, this.page_ops.at(k + 1), this.page_ops.at(k + 2), this.page_ops.at(k + 3))
-                    lines.add(0x2C)
-                    this.json_int(lines, this.page_ops.at(k + 4))
-                    lines.add(0x2C)
-                    this.json_int(lines, this.page_ops.at(k + 2) + this.page_ops.at(k + 5))
-                    lines.add(",[")
-                    in_line := true
-                }
-                else if kind = POP_LINE_END
-                {
-                    if in_line
-                        this.json_line_end(lines, line_element, line_again)
-                    in_line := false
-                }
-                else if kind = POP_SPACE
-                {
-                    if in_line
-                        this.json_space(lines, k)
-                    boxed := this.page_ops.at(k + 5)
-                }
-                else if kind = POP_MARK
-                {
-                    ; the mark of a heading of the outline is no element's
-                    if this.origins and this.page_ops.at(k + 3) >= 0
-                    {
-                        if marks.get_length() > 0
-                            marks.add(0x2C)
-                        marks.add(0x5B)
-                        this.json_ints(marks, this.page_ops.at(k + 3), this.page_ops.at(k + 1), this.page_ops.at(k + 2))
-                        ; ... and whether a paragraph was made for it
-                        let marked this.page_ops.at(k + 3)
-                        if marked >= 0 and marked < this.paragraph_made.count and this.paragraph_made.at(marked) >= 1
-                            marks.add(",1")
-                        else
-                            marks.add(",0")
-                        ; ... and where that is among the lines: in the
-                        ; line open now, or before the next one
-                        marks.add(0x2C)
-                        if in_line
-                        {
-                            this.json_int(marks, begun - 1)
-                            marks.add(",1")
-                        }
-                        else
-                        {
-                            this.json_int(marks, begun)
-                            marks.add(",0")
-                        }
-                        marks.add(0x5D)
-                    }
-                }
-                else
-                {
-                    if first = false
-                        out.add(0x2C)
-                    first := false
-                    this.json_op(out, k)
-                    if boxed > 0
-                        boxed := boxed - 1
-                    else if kind = POP_TEXT and in_line
-                        this.json_text_runs(lines, k, written)
-                    written := written + 1
-                }
-                k := k + POP_SIZE
-            }
-            out.add(0x5D)
-            if this.origins
+        this.json_int(out, this.pages.at(p))
+        out.add(",\"height\":")
+        this.json_int(out, this.pages.at(p + 1))
+        out.add(",\"ops\":[")
+        var k this.pages.at(p + 4)
+        let end k + this.pages.at(p + 5)
+        var first true
+        ; with the origins: the lines and the marks of the page, collected
+        ; while its operations are written; `written` is the place of the
+        ; next operation in "ops"
+        lines.clear()
+        marks.clear()
+        var written 0
+        var in_line false
+        ; the element of the paragraph the line open now is of, and
+        ; whether the line is set again
+        var line_element 0 - 1
+        var line_again 0
+        ; how many lines of the page were begun
+        var begun 0
+        ; the operations to come that draw a box of the line
+        var boxed 0
+        while k < end
+        {
+            let kind this.page_ops.at(k)
+            if kind = POP_LINE_BEGIN
             {
                 if in_line
                     this.json_line_end(lines, line_element, line_again)
-                out.add(",\"lines\":[")
-                out.add(lines.as_slice())
-                out.add("],\"marks\":[")
-                out.add(marks.as_slice())
-                out.add(0x5D)
+                line_element := this.page_ops.at(k + 6) - 1
+                line_again := this.page_ops.at(k + 7)
+                begun := begun + 1
+                if lines.get_length() > 0
+                    lines.add(0x2C)
+                lines.add(0x5B)
+                this.json_ints(lines, this.page_ops.at(k + 1), this.page_ops.at(k + 2), this.page_ops.at(k + 3))
+                lines.add(0x2C)
+                this.json_int(lines, this.page_ops.at(k + 4))
+                lines.add(0x2C)
+                this.json_int(lines, this.page_ops.at(k + 2) + this.page_ops.at(k + 5))
+                lines.add(",[")
+                in_line := true
             }
-            out.add(0x7D)
-            p := p + PPG_SIZE
+            else if kind = POP_LINE_END
+            {
+                if in_line
+                    this.json_line_end(lines, line_element, line_again)
+                in_line := false
+            }
+            else if kind = POP_SPACE
+            {
+                if in_line
+                    this.json_space(lines, k)
+                boxed := this.page_ops.at(k + 5)
+            }
+            else if kind = POP_MARK
+            {
+                ; the mark of a heading of the outline is no element's
+                if this.origins and this.page_ops.at(k + 3) >= 0
+                {
+                    if marks.get_length() > 0
+                        marks.add(0x2C)
+                    marks.add(0x5B)
+                    this.json_ints(marks, this.page_ops.at(k + 3), this.page_ops.at(k + 1), this.page_ops.at(k + 2))
+                    ; ... and whether a paragraph was made for it
+                    let marked this.page_ops.at(k + 3)
+                    if marked >= 0 and marked < this.paragraph_made.count and this.paragraph_made.at(marked) >= 1
+                        marks.add(",1")
+                    else
+                        marks.add(",0")
+                    ; ... and where that is among the lines: in the
+                    ; line open now, or before the next one
+                    marks.add(0x2C)
+                    if in_line
+                    {
+                        this.json_int(marks, begun - 1)
+                        marks.add(",1")
+                    }
+                    else
+                    {
+                        this.json_int(marks, begun)
+                        marks.add(",0")
+                    }
+                    marks.add(0x5D)
+                }
+            }
+            else
+            {
+                if first = false
+                    out.add(0x2C)
+                first := false
+                this.json_op(out, k)
+                if boxed > 0
+                    boxed := boxed - 1
+                else if kind = POP_TEXT and in_line
+                    this.json_text_runs(lines, k, written)
+                written := written + 1
+            }
+            k := k + POP_SIZE
         }
-        out.add("]}\n")
-        File.write_from_string(this.out_name, String(out.get_buffer() as pointer[const_char], out.get_length()))
+        out.add(0x5D)
+        if this.origins
+        {
+            if in_line
+                this.json_line_end(lines, line_element, line_again)
+            out.add(",\"lines\":[")
+            out.add(lines.as_slice())
+            out.add("],\"marks\":[")
+            out.add(marks.as_slice())
+            out.add(0x5D)
+        }
+        out.add(0x7D)
     }
 
     ; the runs of a line end, and the line with the element of its paragraph

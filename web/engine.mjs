@@ -66,3 +66,213 @@ export class Engine {
     return { status: status === 0 ? value : status, stdout, stderr };
   }
 }
+
+// A document set again and again, as it is edited: what need not be done
+// for every key is kept (web/engine.scaly says how).
+//
+//   const session = new Session(module, { env, cwd: '/work', files });
+//   let { status, stderr, head, count, changed } =
+//     await session.set(['-t', 'canvas', '--origins', '--apart', '-o', 'a.json', '-d', 'a.dsl', 'a.xml']);
+//   // head: what the pages share (JSON, a text); count: how many pages
+//   // there are; changed: [[page, bytes], ...] -- the pages that are other
+//   // than the session said them last (all of them the first time), each
+//   // the JSON of its line of the description
+//   files.write('/work/a.xml', next);
+//   ({ changed } = await session.set([...]));     // the stylesheet is not read again
+//   // a key: the own characters of an element between two of its child
+//   // elements (or one and an end of it) are another text
+//   const typed = await session.type(element, from, count, text);
+//   // typed.status 0: the pages set again from what is kept, `changed` as
+//   // above; 'whole': not to be had that way -- set() it is
+//   await session.run(['-t', 'pdf', '-o', 'a.pdf', '-d', 'a.dsl', 'a.xml']);   // as Engine.run, in the same instance
+//
+// THE STYLESHEET IS READ ONCE. The first set() runs the engine until the
+// stylesheet is loaded and keeps the bytes of its memory as they are then;
+// every later one with the same arguments but the document puts them back
+// and goes on from there. Putting the memory back is what makes that sound:
+// an interpreter that has styled a document is left with what it worked
+// out for it, and is not asked to forget.
+//  - The bytes kept end where the runs to come allocate (`reserve` bytes
+//    are taken and given back first, so that is behind everything in use).
+//    A run that needs more makes the memory grow behind what the bytes
+//    know of; the next set() then begins anew, with a new instance and as
+//    much reserved as was needed.
+//  - type() is for the time between a key and the next set(): it is what
+//    the pages are if the stylesheet makes of the new text what it made of
+//    the old. set() says what they are.
+// The arguments name the page description (-o) and ask for its pages apart
+// (--apart); what is in `files` under that name is the engine's.
+const decoder = new TextDecoder();
+
+// two byte arrays that begin where their buffers do
+function same(a, b) {
+  if (a.length !== b.length) return false;
+  const words = a.length >> 2;
+  const x = new Uint32Array(a.buffer, a.byteOffset, words), y = new Uint32Array(b.buffer, b.byteOffset, words);
+  for (let i = 0; i < words; i++) if (x[i] !== y[i]) return false;
+  for (let i = words << 2; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+export class Session {
+  constructor(module, { env = {}, cwd = '/', files = new MemoryFiles(), reserve = 64 << 20 } = {}) {
+    this.files = files;
+    this.cwd = cwd;
+    this.library = new Library(module, { name: 'dazzle', env, cwd, files });
+    this.reserve = reserve;
+    // the arguments the stylesheet was loaded for, the memory as it was
+    // then and how large; whether a run has been since
+    this.key = null;
+    this.bytes = null;
+    this.size = 0;
+    this.run_since = false;
+    // how often the stylesheet was read
+    this.prepared = 0;
+    // the pages as they were said last, and what they share
+    this.pages = [];
+    this.head = '';
+    this.output = null;
+    this.typable = false;
+  }
+
+  memory_bytes() {
+    return this.library.memory_bytes();
+  }
+
+  // forget the pages said: the next set() says all of them
+  forget() {
+    this.pages = [];
+    this.head = '';
+  }
+
+  // the stylesheet is another (a file of it was written): the next set()
+  // reads it
+  renew() {
+    this.bytes = null;
+    this.typable = false;
+  }
+
+  #lay(args) {
+    return this.library.put(args.map(a => a + '\0').join(''));
+  }
+
+  // the page description the engine wrote: what it shares, and the pages
+  // that are other than those held
+  #read() {
+    const file = this.files.read(this.output);
+    if (!file) return null;
+    let end = file.indexOf(10);
+    if (end < 0) return null;
+    const head = decoder.decode(file.subarray(0, end));
+    const count = Number((/"pages":(\d+)\}$/.exec(head) ?? [])[1]);
+    if (!Number.isInteger(count)) return null;
+    const changed = [];
+    let at = end + 1;
+    while (at < file.length) {
+      end = file.indexOf(10, at);
+      if (end < 0) end = file.length;
+      // {"page":N,
+      let number = 0, i = at + 8;
+      while (file[i] >= 48 && file[i] <= 57) number = number * 10 + file[i++] - 48;
+      const line = file.slice(at, end);
+      const held = this.pages[number];
+      if (!held || !same(held, line)) {
+        this.pages[number] = line;
+        changed.push([number, line]);
+      }
+      at = end + 1;
+    }
+    this.pages.length = Math.min(this.pages.length, count);
+    this.head = head;
+    return { head, count, changed };
+  }
+
+  // A run of the program's kind in the session's instance (a PDF of the
+  // document): what is kept stays, a key can be set after it.
+  async run(args = []) {
+    for (const a of args)
+      if (String(a).includes('\0')) throw new Error('an argument holds a 0 character');
+    await this.library.ready();
+    const { value, status, stdout, stderr } = await this.library.call('dazzle_run', this.#lay(args).at, args.length);
+    if (status !== 0) {
+      this.bytes = null;
+      this.typable = false;
+    }
+    return { status: status === 0 ? value : status, stdout, stderr };
+  }
+
+  // One run of the document: `args` as the program takes them, the
+  // document last. { status, stdout, stderr, head, count, changed }.
+  async set(args = []) {
+    for (const a of args)
+      if (String(a).includes('\0')) throw new Error('an argument holds a 0 character');
+    const o = args.indexOf('-o');
+    if (o < 0 || o + 2 > args.length || !args.includes('--apart')) throw new Error('a session is given -o and --apart');
+    const output = args[o + 1].startsWith('/') ? args[o + 1] : this.cwd.replace(/\/$/, '') + '/' + args[o + 1];
+    if (output !== this.output) this.forget();
+    this.output = output;
+    this.typable = false;
+    const key = args.slice(0, -1).join('\0');
+    let said = '';
+    const grown = this.bytes && this.library.instance && this.library.memory_bytes() > this.size;
+    if (grown) this.reserve = Math.max(this.reserve, Math.ceil((this.library.memory_bytes() - this.bytes.length) * 1.25));
+    if (!this.bytes || key !== this.key || !this.library.instance || grown) {
+      // the stylesheet is read, in an instance of its own
+      this.bytes = null;
+      this.library.drop();
+      await this.library.ready();
+      const loaded = await this.library.call('dazzle_prepare', this.#lay(args).at, args.length);
+      if (loaded.status !== 0 || loaded.value !== 0) {
+        this.library.drop();
+        return { status: loaded.status !== 0 ? loaded.status : loaded.value, stdout: loaded.stdout, stderr: loaded.stderr, head: '', count: 0, changed: [] };
+      }
+      said = loaded.stderr;
+      const behind = await this.library.call('dazzle_reserve', this.reserve);
+      const end = behind.status === 0 ? behind.value >>> 0 : 0;
+      if (end === 0) {
+        this.library.drop();
+        return { status: `no memory (${behind.status}, ${behind.value})`, stdout: '', stderr: said + behind.stderr, head: '', count: 0, changed: [] };
+      }
+      const memory = this.library.instance.exports.memory;
+      this.bytes = new Uint8Array(memory.buffer, 0, Math.min(end + 4096, memory.buffer.byteLength)).slice();
+      this.size = memory.buffer.byteLength;
+      this.key = key;
+      this.prepared++;
+    } else if (this.run_since)
+      new Uint8Array(this.library.instance.exports.memory.buffer).set(this.bytes);
+    this.run_since = true;
+    const run = await this.library.call('dazzle_set', this.#lay(args).at, args.length);
+    if (run.status !== 0) {
+      // (the instance is gone: exit, a trap)
+      this.bytes = null;
+      return { status: run.status, stdout: run.stdout, stderr: said + run.stderr, head: '', count: 0, changed: [] };
+    }
+    const read = run.value === 0 ? this.#read() : null;
+    if (!read) return { status: run.value !== 0 ? run.value : 'no page description', stdout: run.stdout, stderr: said + run.stderr, head: '', count: 0, changed: [] };
+    this.typable = true;
+    return { status: 0, stdout: run.stdout, stderr: said + run.stderr, ...read };
+  }
+
+  // The own characters of `element` from `from` on, `count` of them -- all
+  // its text between two of its child elements, or between one and an end
+  // of it -- are now `text`. { status: 0, head, count, changed } with the
+  // pages set again; { status: 'whole' } where that is not to be had from
+  // what is kept, and nothing is changed.
+  async type(element, from, count, text) {
+    if (!this.typable || !this.library.instance) return { status: 'whole', stderr: '' };
+    const laid = this.library.put(text);
+    const run = await this.library.call('dazzle_type', element, from, count, laid.at, laid.length);
+    if (run.status !== 0) {
+      this.bytes = null;
+      this.typable = false;
+      return { status: run.status, stderr: run.stderr };
+    }
+    if (run.value === 1) return { status: 'whole', stderr: run.stderr };
+    const read = run.value === 0 ? this.#read() : null;
+    if (!read) {
+      this.typable = false;
+      return { status: run.value !== 0 ? run.value : 'no page description', stderr: run.stderr };
+    }
+    return { status: 0, stderr: run.stderr, ...read };
+  }
+}

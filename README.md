@@ -301,6 +301,58 @@ take the memory of the largest one. Measured on an Apple M4 under node 22,
 the nine pages of `tests/dazzle/pdf/book.sgml` are set in 7 ms this way, a
 document of one to three pages in 3 ms.
 
+A page that EDITS the document it sets asks more: a key is to be on the
+page before the next one. `Session` of `web/engine.mjs` keeps what need not
+be done again:
+
+```js
+import { Session } from './engine.mjs';
+
+const session = new Session(module, { cwd: '/work', files });
+const args = ['-t', 'canvas', '--origins', '--apart', '-o', 'pages.json', '-d', 'doc.dsl', 'doc.xml'];
+let { status, head, count, changed } = await session.set(args);  // the pages, each [number, its JSON]
+files.write('/work/doc.xml', next);
+({ changed } = await session.set(args));           // those that are other than before
+({ status, changed } = await session.type(element, from, length, text));   // a key
+```
+
+- **The pages one by one** (`-t canvas --apart`, the program's too): the
+  description is a line for what the pages share and a line for each page,
+  and a session says of a setting only the pages that are other than it
+  said them last. A reader keeps the pages it has.
+- **The stylesheet is read once.** The first setting runs the engine until
+  the stylesheet is loaded and keeps the bytes of its memory as they are
+  then; every later one with the same arguments but the document puts
+  them back and goes on from there. An interpreter that has styled a
+  document is left with what it worked out for it; putting the memory back
+  is what makes a second document sound, where asking the interpreter to
+  forget would not be.
+- **A key is set from what the engine kept.** After a setting the builder
+  stays, with the flow objects the stylesheet made of the document.
+  `type` says that the text of an element between two of its child
+  elements is another: the texts of that run are made anew in the tree --
+  where it shows, as often as it shows, with the white space a rule took
+  off its ends taken off again --, the tree is laid out, once where every
+  element stays on its page, and the pages that are other than they were
+  are written. No stylesheet is evaluated and no document parsed. What the
+  stylesheet would have made otherwise of the new text -- a string it
+  makes of a title, a rule that asks for the text -- is not seen: `type`
+  is for the time between a key and the next `set`, which says what the
+  pages are. It answers `'whole'`, and changes nothing, where a run was
+  empty or shows in pieces.
+
+Measured as above on the DSSSL standard, a DocBook book of 314 pages with
+the print stylesheets of 1.79: a run of the program's kind 960 ms, a
+setting in a session 750 ms, a key 42 ms where the lines stay on their
+pages and 155 ms where a line more moves 250 of them. A book of 154 pages:
+590, 430. `tests/dazzle/session.sh` holds the pages apart against the page
+descriptions of the PDF suite, and 150 keys drawn by chance against a run
+of the whole document after each. Not here: a key that changes the
+structure (a paragraph split, an element more) is a setting of the whole;
+the layout begins at the first page for every key, not at the page of
+the key; the session keeps the memory of the largest setting, and the
+bytes of the stylesheet loaded beside it (80 MB for 1.79).
+
 Building a page takes a [wasi-sdk](https://github.com/WebAssembly/wasi-sdk)
 (`WASI_SDK`, else the last `~/opt/wasi-sdk-*`), whose clang compiles the
 C the programs use. Then, from this directory:
@@ -334,7 +386,9 @@ against the programs built for the page, under the page's WASI host
 (`tests/sgml/wasm.sh`, `tests/dazzle/wasm.sh`): the same goldens as the
 native programs. `tests/dazzle/resident.sh` sets the documents of the PDF
 suite a hundred times each in one instance of the engine and holds the
-memory to what the first rounds took. With Chrome as well, it drives both pages in headless
+memory to what the first rounds took; `tests/dazzle/session.sh` holds a
+document that is edited -- its pages apart, the stylesheet read once, a
+key set from what the engine kept -- against runs of the whole document. With Chrome as well, it drives both pages in headless
 Chrome as a reader does (`tests/sgml/page.sh`, `tests/dazzle/page.sh`). A
 suite whose tool is missing is skipped by name.
 

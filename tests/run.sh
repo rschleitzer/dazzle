@@ -28,6 +28,11 @@
 #                  descriptions of the pdf suite a hundred times each, and the
 #                  memory they take (tests/dazzle/resident.sh; SKIPS as
 #                  dazzle-wasm does)
+#   dazzle-session  a document set again and again as it is edited
+#                  (`Session` of web/engine.mjs): its pages apart, the
+#                  stylesheet read once, keys set from what the engine kept
+#                  -- each against a run of the whole document
+#                  (tests/dazzle/session.sh; SKIPS as dazzle-wasm does)
 #   dazzle-page    the engine's web page (web/dazzle/) in headless Chrome: set,
 #                  drawn, an error shown, the scale changed (tests/dazzle/
 #                  page.sh; SKIPS without a wasi-sdk or Chrome)
@@ -103,6 +108,7 @@ fi
 step dazzle-unit tests/dazzle/run.sh
 step dazzle-wasm env SCALY_POISON=1 tests/dazzle/wasm.sh
 step dazzle-resident env SCALY_POISON=1 tests/dazzle/resident.sh
+step dazzle-session tests/dazzle/session.sh
 step dazzle-origins env SCALY_POISON=1 tests/dazzle/origins.sh
 step dazzle-page tests/dazzle/page.sh
 
