@@ -365,6 +365,13 @@ files.write('/work/doc.xml', split);
   the time until the next `set`. Where nothing was kept for an element
   around the change, the document is processed from its root, with every
   rule on the way down. `resumed` of the answer says which it was.
+  **A page that is the same but for the indexes of its elements is not
+  said**: where elements came or went, every element behind them has
+  another index, on every page behind -- and whoever holds a page knows
+  by how much. `shift` of the answer says it again (`{ at, was, now }`,
+  null where none came or went), `shift_page` of `web/engine.mjs` moves a
+  page that was read, and `pages` of the session are moved when asked
+  for.
   It answers `'whole'` where it cannot be done, and past half a gigabyte
   more than a setting takes: every changed document read stays in the
   memory until `set` gives it back.
@@ -373,18 +380,20 @@ Measured as above on the DSSSL standard, a DocBook book of 314 pages with
 the print stylesheets of 1.79: a run of the program's kind 960 ms, a
 setting in a session 750 ms, a key 42 ms where the lines stay on their
 pages and 155 ms where a line more moves 250 of them. A book of 154 pages:
-590, 430. A paragraph split, a phrase marked, a paragraph gone, a section
-come in, in the standard: 280 ms, the pages those of a whole setting --
-but, for the section that came in, the table of contents and the number
-of the section behind it. `tests/dazzle/session.sh` holds the pages apart
+590, 430. A phrase marked or a paragraph gone in the standard: 170 to
+190 ms, one page said or seven; a paragraph split that moves a line onto
+the next page, and with it a hundred pages: 200 ms; a section come in:
+300 ms, every page behind it another. The pages are those of a whole
+setting -- but, for the section that came in, the table of contents and
+the number of the section behind it. `tests/dazzle/session.sh` holds the pages apart
 against the page descriptions of the PDF suite, and against a run of the
 whole document after each: 150 keys drawn by chance, and 114 changes that
 are more than text -- paragraphs split and made one, notes and paragraphs
 come and gone, phrases marked in a paragraph and in a cell, marks taken
 off, in parts of the document and in parts of parts --, each with a key
-behind it. Not here: the pages behind a change are all written again, for
-the indexes of their elements are others -- most of what such a change
-still takes; the layout begins at the first page every time; a changed
+behind it. Not here: the layout begins at the first page every time, and
+the changed document is read whole -- most of what such a change still
+takes; a changed
 document read stays in the memory until the next `set` (80 MB for the
 standard), and what is kept of the elements for `change` is 60 MB of a
 setting of it; the session keeps the memory of the largest setting, and

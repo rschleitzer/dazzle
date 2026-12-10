@@ -102,9 +102,56 @@ export class Engine {
 //    the old. set() says what they are.
 // The arguments name the page description (-o) and ask for its pages apart
 // (--apart); what is in `files` under that name is the engine's.
-const decoder = new TextDecoder();
+const decoder = new TextDecoder(), encoder = new TextEncoder();
 
 // two byte arrays that begin where their buffers do
+// A page of the description, read (JSON.parse of its line), as it is
+// behind a change the engine did not say it for: where `now` elements
+// stand from the element `at` on in place of `was`, an element of the
+// index `at + was` or more has `now - was` more -- in the marks, in the
+// lines (the element of the paragraph, and of one made in a mode), in the
+// runs, and in a link that names its destination by its element
+// ("#e:" and the index). One of those that went is no element (-1): a
+// page that shows one is said by the engine, so only a link can name it.
+export function shift_page(page, { at, was, now }) {
+  const from = at + was, by = now - was;
+  const moved = e => e >= from ? e + by : e >= at ? -1 : e;
+  for (const mark of page.marks ?? []) mark[0] = moved(mark[0]);
+  for (const line of page.lines ?? []) {
+    line[6] = moved(line[6]);
+    if (line.length > 8) line[8] = moved(line[8]);
+    for (const run of line[5]) run[5] = moved(run[5]);
+  }
+  for (const op of page.ops ?? []) {
+    if (op[0] !== 'link') continue;
+    const name = op[op.length - 1];
+    if (typeof name === 'string' && /^#e:\d+$/.test(name)) op[op.length - 1] = '#e:' + moved(Number(name.slice(3)));
+  }
+  return page;
+}
+
+// ... and the same of a page as its line of the description, a text: the
+// operations are not read for it -- they are most of the line, and of
+// them only a link names an element. (`,"lines":[` and `["link",` are in
+// no string of the line: a quote in a string is written with a backslash.)
+function shift_line(text, moves) {
+  const cut = text.lastIndexOf(',"lines":[');
+  if (cut < 0) {
+    const page = JSON.parse(text);
+    for (const move of moves) shift_page(page, move);
+    return JSON.stringify(page);
+  }
+  const rest = JSON.parse('{' + text.slice(cut + 1));
+  for (const move of moves) shift_page(rest, move);
+  let ops = text.slice(0, cut);
+  if (ops.includes('"#e:')) ops = ops.replace(/(\["link",[^\]"]*"#e:)(\d+)("\])/g, (all, before, number, behind) => {
+    let e = Number(number);
+    for (const { at, was, now } of moves) if (e >= 0) e = e >= at + was ? e + now - was : e >= at ? -1 : e;
+    return before + e + behind;
+  });
+  return ops + ',' + JSON.stringify(rest).slice(1);
+}
+
 function same(a, b) {
   if (a.length !== b.length) return false;
   const words = a.length >> 2;
@@ -128,8 +175,11 @@ export class Session {
     this.run_since = false;
     // how often the stylesheet was read
     this.prepared = 0;
-    // the pages as they were said last, and what they share
-    this.pages = [];
+    // the pages as they were said last (`pages`), and what they share; of
+    // a page not said since elements came or went before its own, the
+    // changes its indexes are still to be moved by
+    this.held = [];
+    this.moves = [];
     this.head = '';
     this.output = null;
     this.typable = false;
@@ -141,8 +191,23 @@ export class Session {
 
   // forget the pages said: the next set() says all of them
   forget() {
-    this.pages = [];
+    this.held = [];
+    this.moves = [];
     this.head = '';
+  }
+
+  // the page of a number as it is now, its bytes (see `shift_page`)
+  page(number) {
+    const moves = this.moves[number];
+    if (moves && this.held[number]) this.held[number] = encoder.encode(shift_line(decoder.decode(this.held[number]), moves));
+    this.moves[number] = undefined;
+    return this.held[number];
+  }
+
+  // the pages as they were said last, each as it is now
+  get pages() {
+    for (let i = 0; i < this.held.length; i++) this.page(i);
+    return this.held;
   }
 
   // the stylesheet is another (a file of it was written): the next set()
@@ -157,8 +222,8 @@ export class Session {
   }
 
   // the page description the engine wrote: what it shares, and the pages
-  // that are other than those held
-  #read() {
+  // that are other than those held -- or, with `all`, every page it wrote
+  #read(all = false) {
     const file = this.files.read(this.output);
     if (!file) return null;
     let end = file.indexOf(10);
@@ -175,14 +240,17 @@ export class Session {
       let number = 0, i = at + 8;
       while (file[i] >= 48 && file[i] <= 57) number = number * 10 + file[i++] - 48;
       const line = file.slice(at, end);
-      const held = this.pages[number];
+      // (with `all` the page held is not looked at, nor moved for it)
+      const held = all ? null : this.page(number);
       if (!held || !same(held, line)) {
-        this.pages[number] = line;
+        this.moves[number] = undefined;
+        this.held[number] = line;
         changed.push([number, line]);
       }
       at = end + 1;
     }
-    this.pages.length = Math.min(this.pages.length, count);
+    this.held.length = Math.min(this.held.length, count);
+    this.moves.length = Math.min(this.moves.length, count);
     this.head = head;
     return { head, count, changed };
   }
@@ -265,6 +333,11 @@ export class Session {
   // sets it with what it kept: only the elements the change is in, and
   // what changed, are processed. Answers as `set` does; { status: 'whole' }
   // where that cannot be done -- the document is to be `set` then.
+  // Where elements came or went (`was` is not `now`), `changed` has every
+  // page the engine wrote, and a page it did NOT say is the page it was
+  // but for the indexes of the elements behind the change: `shift` of the
+  // answer is { at, was, now } then (null otherwise) -- for `shift_page`,
+  // by whoever holds pages read. `pages` here are moved when asked for.
   // The pages are those of a whole setting where an element that did not
   // change is made into what it was made into before; a number that counts
   // on behind what came in is not, and `set` says what it is. Every such
@@ -279,11 +352,19 @@ export class Session {
       this.bytes = null;
       return { status: run.status, stdout: run.stdout, stderr: run.stderr, head: '', count: 0, changed: [] };
     }
-    const read = run.value === 0 ? this.#read() : null;
+    // (where elements came or went, a page the engine wrote is said even
+    // if it reads as it did: its indexes are those of now, and every page
+    // NOT said has the indexes of before -- moved when asked for)
+    const shift = was !== now ? { at, was, now } : null;
+    const read = run.value === 0 ? this.#read(shift !== null) : null;
     if (!read) return { status: 'whole', stdout: run.stdout, stderr: run.stderr };
     this.typable = true;
     const resumed = (await this.library.call('dazzle_resumed')).value === 1;
-    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, ...read };
+    if (shift) {
+      const said = new Set(read.changed.map(([number]) => number));
+      for (let i = 0; i < this.held.length; i++) if (!said.has(i)) (this.moves[i] ??= []).push(shift);
+    }
+    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, shift, ...read };
   }
 
   async type(element, from, count, text) {

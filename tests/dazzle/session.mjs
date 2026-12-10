@@ -32,7 +32,9 @@
 //    with what the engine kept: the pages are those of a whole run, but
 //    for the numbers of the notes behind a note that came or went; a
 //    change in a part is set WITHOUT a rule of what the part is in, every
-//    one; a key behind each is set from what is kept then; and all of it
+//    one; the pages behind a change that are the same but for the indexes
+//    of their elements are not said, and are those of the whole run when
+//    the session is asked for them; a key behind each is set from what is kept then; and all of it
 //    with every released page overwritten.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -294,7 +296,7 @@ async function changes(count, more, what) {
   lay();
   let r = await session.set(args);
   if (r.status !== 0) { fail(`${what}: the document is not set (${r.status} ${r.stderr.slice(0, 200)})`); return null; }
-  const done = { changes: 0, exact: 0, numbers: 0, whole: 0, pages: 0, keys: 0, resumed: 0, deep: 0, by: {} };
+  const done = { changes: 0, exact: 0, numbers: 0, whole: 0, pages: 0, keys: 0, resumed: 0, deep: 0, moved: 0, by: {} };
   for (let k = 0; k < count; k++) {
     const all = shape_of(text);
     const blocks = all.filter(e => e.index > 1 && (e.parent === 0 || all[e.parent].name === 'sec') && e.name !== 'sec' && e.name !== 'head');
@@ -360,6 +362,8 @@ async function changes(count, more, what) {
       return null;
     } else {
       done.pages += changed.changed.length;
+      // (pages not said whose elements have other indexes now)
+      if (changed.shift) done.moved += session.moves.filter(m => m).length;
       if (said.parent !== 0) done.deep++;
       if (changed.resumed && said.parent !== 0) done.resumed++;
       const wrong = await other();
@@ -408,9 +412,10 @@ const poisoned = plain ? await keys(Math.min(count, 40), { SCALY_POISON: '1' }, 
 const changed = poisoned ? await changes(Math.max(40, Math.floor(count * 0.8)), {}, 'changes') : null;
 const changed_poisoned = changed ? await changes(Math.min(count, 30), { SCALY_POISON: '1' }, 'changes with released pages overwritten') : null;
 
+if (changed && changed.moved === 0) fail('changes: no page was left unsaid for the indexes of its elements alone');
 if (changed && changed.resumed !== changed.deep) fail(`changes: ${changed.deep} were in a part, and ${changed.resumed} of them were set without the rules of what the part is in`);
 if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned) {
   for (const f of failures) console.log('dazzle (session): FAIL ' + f);
   process.exit(1);
 }
-console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages other a change, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten)`);
+console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten)`);
