@@ -7,7 +7,9 @@
 ;; it, a rule that takes the white space off, lines kept as they are, a
 ;; table. The title is set three times -- where it is, in the head of every
 ;; page in a mode, and in the foot as a STRING the stylesheet makes of it:
-;; that last one is what a key in the title cannot make anew.
+;; that last one is what a key in the title cannot make anew. And a note
+;; has its number among the notes: what a note that comes in or goes does
+;; not make anew in the notes behind it.
 (define (the-title)
   (select-elements (children (current-node)) "TITLE"))
 (element doc
@@ -29,7 +31,8 @@
   (make paragraph quadding: 'justify space-after: 5pt (process-children)))
 (element note
   (make paragraph space-after: 5pt start-indent: 8mm
-    (make sequence font-weight: 'bold (literal "Note: "))
+    (make sequence font-weight: 'bold
+      (literal "Note " (format-number (child-number) "1") ": "))
     (process-children)))
 (element trim
   (make paragraph space-after: 5pt (process-children-trim)))

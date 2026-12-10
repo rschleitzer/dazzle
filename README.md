@@ -314,6 +314,8 @@ let { status, head, count, changed } = await session.set(args);  // the pages, e
 files.write('/work/doc.xml', next);
 ({ changed } = await session.set(args));           // those that are other than before
 ({ status, changed } = await session.type(element, from, length, text));   // a key
+files.write('/work/doc.xml', split);
+({ status, changed } = await session.change(args, { parent, at, was, now }));   // a paragraph split
 ```
 
 - **The pages one by one** (`-t canvas --apart`, the program's too): the
@@ -325,7 +327,7 @@ files.write('/work/doc.xml', next);
   then; every later one with the same arguments but the document puts
   them back and goes on from there. An interpreter that has styled a
   document is left with what it worked out for it; putting the memory back
-  is what makes a second document sound, where asking the interpreter to
+  is what makes ANOTHER document sound, where asking the interpreter to
   forget would not be.
 - **A key is set from what the engine kept.** After a setting the builder
   stays, with the flow objects the stylesheet made of the document.
@@ -340,18 +342,45 @@ files.write('/work/doc.xml', next);
   is for the time between a key and the next `set`, which says what the
   pages are. It answers `'whole'`, and changes nothing, where a run was
   empty or shows in pieces.
+- **A change that is more than text is set with what the engine kept
+  too.** `change` says that the document's file is written anew and what
+  of it is another: the content of ONE element (`parent`, its index among
+  the document's elements) -- from the element `at` on, `now` elements
+  stand where `was` stood; every other element is the one it was, in what
+  it was in. The document is parsed and processed again, by the
+  interpreter and into the builder of the setting before -- but an
+  element that did not change, and that what changed is not in, is not
+  processed: the flow objects it made are taken out of the old tree into
+  the new one. Evaluated are the rules of `parent` and of the elements it
+  is in, and of what changed. An element is taken where it stands among
+  display flow objects (a paragraph and what is above it; what is in a
+  paragraph is made anew with it), not in a table, and not if it put
+  content aside for a port. What the stylesheet makes of an element by
+  its neighbours is as it was -- the number of a note behind one that came
+  in --, and so `change`, as `type`, is for the time until the next `set`.
+  It answers `'whole'` where it cannot be done, and past half a gigabyte
+  more than a setting takes: every changed document read stays in the
+  memory until `set` gives it back.
 
 Measured as above on the DSSSL standard, a DocBook book of 314 pages with
 the print stylesheets of 1.79: a run of the program's kind 960 ms, a
 setting in a session 750 ms, a key 42 ms where the lines stay on their
 pages and 155 ms where a line more moves 250 of them. A book of 154 pages:
-590, 430. `tests/dazzle/session.sh` holds the pages apart against the page
-descriptions of the PDF suite, and 150 keys drawn by chance against a run
-of the whole document after each. Not here: a key that changes the
-structure (a paragraph split, an element more) is a setting of the whole;
-the layout begins at the first page for every key, not at the page of
-the key; the session keeps the memory of the largest setting, and the
-bytes of the stylesheet loaded beside it (80 MB for 1.79).
+590, 430. A paragraph split, a phrase marked, a paragraph gone, a section
+come in, in the standard: 490 ms, the pages those of a whole setting but
+for the number of the section behind the one that came in.
+`tests/dazzle/session.sh` holds the pages apart against the page
+descriptions of the PDF suite, and against a run of the whole document
+after each: 150 keys drawn by chance, and 110 changes that are more than
+text -- paragraphs split and made one, notes and paragraphs come and gone,
+phrases marked in a paragraph and in a cell, marks taken off --, each with
+a key behind it. Not here: the rules of the elements a change is in are
+evaluated again down to it -- in a book that is the rule that makes the
+table of contents, and half of what such a change takes; the pages behind
+a change are all written again, for the indexes of their elements are
+others; the layout begins at the first page every time; the session keeps
+the memory of the largest setting, and the bytes of the stylesheet loaded
+beside it (80 MB for 1.79).
 
 Building a page takes a [wasi-sdk](https://github.com/WebAssembly/wasi-sdk)
 (`WASI_SDK`, else the last `~/opt/wasi-sdk-*`), whose clang compiles the

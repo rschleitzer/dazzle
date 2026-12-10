@@ -258,6 +258,33 @@ export class Session {
   // of it -- are now `text`. { status: 0, head, count, changed } with the
   // pages set again; { status: 'whole' } where that is not to be had from
   // what is kept, and nothing is changed.
+  // The document `set` set last, CHANGED (its file is written): what
+  // changed is in the element `parent` (its index among the document's
+  // elements, before and now) -- from the element `at` on, `now` elements
+  // stand where `was` stood, and everything else is as it was. The engine
+  // sets it with what it kept: only the elements the change is in, and
+  // what changed, are processed. Answers as `set` does; { status: 'whole' }
+  // where that cannot be done -- the document is to be `set` then.
+  // The pages are those of a whole setting where an element that did not
+  // change is made into what it was made into before; a number that counts
+  // on behind what came in is not, and `set` says what it is. Every such
+  // run leaves what it read in the memory (it is given back by the next
+  // `set`): past `most` bytes more than a setting takes, the answer is
+  // 'whole'.
+  async change(args, { parent, at, was, now }, { most = 512 << 20 } = {}) {
+    if (!this.typable || !this.library.instance || this.library.memory_bytes() > this.size + most) return { status: 'whole', stdout: '', stderr: '' };
+    this.typable = false;
+    const run = await this.library.call('dazzle_change', this.#lay(args).at, args.length, parent, at, was, now);
+    if (run.status !== 0) {
+      this.bytes = null;
+      return { status: run.status, stdout: run.stdout, stderr: run.stderr, head: '', count: 0, changed: [] };
+    }
+    const read = run.value === 0 ? this.#read() : null;
+    if (!read) return { status: 'whole', stdout: run.stdout, stderr: run.stderr };
+    this.typable = true;
+    return { status: 0, stdout: run.stdout, stderr: run.stderr, ...read };
+  }
+
   async type(element, from, count, text) {
     if (!this.typable || !this.library.instance) return { status: 'whole', stderr: '' };
     const laid = this.library.put(text);
