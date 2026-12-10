@@ -9,7 +9,10 @@
 ;; page in a mode, and in the foot as a STRING the stylesheet makes of it:
 ;; that last one is what a key in the title cannot make anew. And a note
 ;; has its number among the notes: what a note that comes in or goes does
-;; not make anew in the notes behind it.
+;; not make anew in the notes behind it. And sections.sgml is that
+;; document in parts, and parts in parts: each sets what is in it further
+;; in than it is itself, so what a paragraph is made with is said by
+;; every part around it.
 (define (the-title)
   (select-elements (children (current-node)) "TITLE"))
 (element doc
@@ -33,6 +36,12 @@
   (make paragraph space-after: 5pt start-indent: 8mm
     (make sequence font-weight: 'bold
       (literal "Note " (format-number (child-number) "1") ": "))
+    (process-children)))
+(element sec
+  (make display-group start-indent: (+ (inherited-start-indent) 4mm) space-before: 3pt
+    (process-children)))
+(element head
+  (make paragraph font-weight: 'bold font-size: 11pt space-after: 3pt keep-with-next?: #t
     (process-children)))
 (element trim
   (make paragraph space-after: 5pt (process-children-trim)))

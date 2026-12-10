@@ -1790,17 +1790,23 @@ define PdfFOTBuilder
     var recording: bool
     var rec_first: ref[Array[ref[PdfNode]?]]
     var rec_last: ref[Array[ref[PdfNode]?]]
+    ; ... and what the next flow object would have been made with when the
+    ; bracket began: under that the element is processed again by itself
+    var rec_chars: ref[Array[ref[PdfChars]?]]
     var recs: ref[PdfInts]
     var rec_of: ref[Array[int]]
     ; the node brackets open: the container and its last node when each
     ; began, and in `open_keys` whether it is to be recorded, its element,
-    ; the number of its mode and how many detours had begun then
+    ; the number of its mode, and what went aside in it (see node_open)
     var open_before: ref[Array[ref[PdfNode]?]]
     var open_cur: ref[Array[ref[PdfNode]?]]
+    var open_chars: ref[Array[ref[PdfChars]?]]
     var open_keys: ref[PdfInts]
     var open_depth: int
-    ; how often content was put aside or brought back from aside (a port)
+    ; the clock of the brackets and of the queues content goes aside into
+    ; (a port, the parts of a table), and how many queues have begun
     var detours: int
+    var asides: int
     ; the run: 1 the first, one more for every changed document
     var run: int
     ; a changed document is being set: the elements from `take_from` to
@@ -1821,6 +1827,17 @@ define PdfFOTBuilder
     ; it was written last (-1: none); `page_top`: of the page being written
     var page_most: ref[Array[int]]
     var page_top: int
+    ; an element processed again by itself, in the place of what it made
+    ; (resume_begin): the container, what stood behind the old nodes in it
+    ; and its last node then, the first and the last of the old nodes, and
+    ; the node before them (none: they were the first)
+    var resume_container: ref[PdfNode]?
+    var resume_tail: ref[PdfNode]?
+    var resume_end_was: ref[PdfNode]?
+    var resume_first_was: ref[PdfNode]?
+    var resume_last_was: ref[PdfNode]?
+    var resume_before: ref[PdfNode]?
+    var resume_chars: ref[PdfChars]?
     ; --- the flow-object bracket ---------------------------------------------
     ; the characteristics of the NEXT flow object, the snapshots of the open
     ; ones, and the snapshot of `next` while it is unchanged
@@ -2113,6 +2130,15 @@ define PdfFOTBuilder
         f.recording := false
         f.rec_first := Array[ref[PdfNode]?]^host()
         f.rec_last := Array[ref[PdfNode]?]^host()
+        f.rec_chars := Array[ref[PdfChars]?]^host()
+        f.open_chars := Array[ref[PdfChars]?]^host()
+        f.resume_container := null
+        f.resume_tail := null
+        f.resume_end_was := null
+        f.resume_first_was := null
+        f.resume_last_was := null
+        f.resume_before := null
+        f.resume_chars := null
         f.recs := PdfInts.make(host)
         f.rec_of := Array[int]^host()
         f.open_before := Array[ref[PdfNode]?]^host()
@@ -2120,6 +2146,7 @@ define PdfFOTBuilder
         f.open_keys := PdfInts.make(host)
         f.open_depth := 0
         f.detours := 0
+        f.asides := 0
         f.run := 1
         f.taking := false
         f.take_from := 0
@@ -4265,7 +4292,10 @@ define PdfFOTBuilder
     ; what changed, and that what changed is not in, is not processed: the
     ; flow objects it made the last time are taken from the old tree into
     ; the new one (take_node). So the rules evaluated are those of the
-    ; elements the change is in, down to it, and of what changed.
+    ; elements the change is in, down to it, and of what changed -- or,
+    ; where the process context kept what it was at one of those elements
+    ; (resume_at ... resume_end), of that element alone and of what
+    ; changed in it: what it makes goes where what it made stood.
     ;
     ; What is taken is what the element's rule made when its neighbours
     ; were as they were: a number that counts on behind what came in, a
@@ -4275,7 +4305,10 @@ define PdfFOTBuilder
     ; Only what an element made among display flow objects is taken -- a
     ; paragraph and what is above it; what is in a paragraph is made anew
     ; with it, and so is what is in a table (the process context counts
-    ; its columns) and what put content aside for a port.
+    ; its columns). And not what an element made whose content went aside
+    ; into a queue (a port, the parts of a table) and came back outside
+    ; it, or in which content of before it came back: the queues are
+    ; stamped (aside_begin, aside_back). A table with its parts is whole.
 
     ; the number of an element by its index in the document as it is now
     function id_of(this: ref[PdfFOTBuilder], e: int) returns int
@@ -4310,10 +4343,30 @@ define PdfFOTBuilder
         this.recording := true
     }
 
-    ; content is put aside, or comes back from aside
-    procedure detour(mutable this: ref[PdfFOTBuilder])
+    ; Content begins to go aside, into a queue that is played later (a
+    ; port, the parts of a table): the queue is stamped with the clock
+    ; the brackets are stamped with too.
+    procedure aside_begin(mutable this: ref[PdfFOTBuilder]) returns int
     {
         this.detours := this.detours + 1
+        this.asides := this.asides + 1
+        this.detours
+    }
+
+    ; ... and comes back, played into the tree: an element open now that
+    ; was opened before the queue began has all of it -- one opened after
+    ; has what is not its own.
+    procedure aside_back(mutable this: ref[PdfFOTBuilder], stamp: int)
+    {
+        var d 0
+        while d < this.open_depth
+        {
+            if stamp >= this.open_keys.at((d * 7) + 3)
+                this.open_keys.put((d * 7) + 5, this.open_keys.at((d * 7) + 5) + 1)
+            else
+                this.open_keys.put((d * 7) + 6, 1)
+            d := d + 1
+        }
     }
 
     ; whether what goes into a container is display flow objects of the
@@ -4347,24 +4400,52 @@ define PdfFOTBuilder
                     if this.taking
                         this.remade := this.remade + 1
                 }
+                ; (what a run before made of it in this mode is not in the
+                ; tree when this is done, whether a record is made or not)
+                if this.taking
+                {
+                    let known this.id_of(node.element_index)
+                    if known >= 0 and (known as size_t) < this.rec_of.get_length()
+                    {
+                        var r this.rec_of[known as size_t]
+                        while r >= 0
+                        {
+                            if this.recs.at((r * 4) + 1) = mode_number and this.recs.at((r * 4) + 2) < this.run
+                                this.recs.put((r * 4) + 2, 0x7FFFFFFF)
+                            r := this.recs.at((r * 4) + 3)
+                        }
+                    }
+                }
             }
         }
         let d this.open_depth as size_t
+        var chars: ref[PdfChars]? null
+        if ok = 1
+            chars := this.snapshot()
         if d < this.open_before.get_length()
         {
             this.open_before.put(d, this.cur.last)
             this.open_cur.put(d, this.cur)
+            this.open_chars.put(d, chars)
         }
         else
         {
             this.open_before.add(this.cur.last)
             this.open_cur.add(this.cur)
+            this.open_chars.add(chars)
         }
-        this.open_keys.cut(this.open_depth * 4)
+        ; (the clock when it opened, how many queues had begun then, how
+        ; many of those begun since came back, whether one begun before
+        ; came back in it)
+        this.detours := this.detours + 1
+        this.open_keys.cut(this.open_depth * 7)
         this.open_keys.push(ok)
         this.open_keys.push(id)
         this.open_keys.push(mode_number)
         this.open_keys.push(this.detours)
+        this.open_keys.push(this.asides)
+        this.open_keys.push(0)
+        this.open_keys.push(0)
         this.open_depth := this.open_depth + 1
     }
 
@@ -4375,7 +4456,12 @@ define PdfFOTBuilder
             return
         this.open_depth := this.open_depth - 1
         let d this.open_depth
-        if this.open_keys.at(d * 4) = 0 or this.open_keys.at((d * 4) + 3) <> this.detours
+        if this.open_keys.at(d * 7) = 0
+            return
+        ; (content that went aside in it and has not come back is not in
+        ; what it made, and content of before it that came back in it is
+        ; not its own)
+        if this.open_keys.at((d * 7) + 6) <> 0 or (this.asides - this.open_keys.at((d * 7) + 4)) <> this.open_keys.at((d * 7) + 5)
             return
         let held this.open_cur[d as size_t]
         if held = null
@@ -4401,14 +4487,15 @@ define PdfFOTBuilder
             if (first as ref[PdfNode]).kind = PN_TEXT or (last as ref[PdfNode]).kind = PN_TEXT
                 return
         }
-        let id this.open_keys.at((d * 4) + 1)
+        let id this.open_keys.at((d * 7) + 1)
         while (this.rec_of.get_length() as int) <= id
             this.rec_of.add(0 - 1)
         let r this.rec_first.get_length() as int
         this.rec_first.add(first)
         this.rec_last.add(last)
+        this.rec_chars.add(this.open_chars[d as size_t])
         this.recs.push(id)
-        this.recs.push(this.open_keys.at((d * 4) + 2))
+        this.recs.push(this.open_keys.at((d * 7) + 2))
         this.recs.push(this.run)
         this.recs.push(this.rec_of[id as size_t])
         this.rec_of.put(id as size_t, r)
@@ -4543,8 +4630,8 @@ define PdfFOTBuilder
         this.take_path.cut(0)
         this.taken := 0
         this.remade := 0
-        ; the tree, and what the making of it keeps
-        this.root := PdfNode.make(host, PN_GROUP, this.root.chars)
+        this.resume_container := null
+        ; what the making of the tree keeps
         this.cur := this.root
         this.node_modes.cut(0)
         this.node_moded.cut(0)
@@ -4598,6 +4685,215 @@ define PdfFOTBuilder
                 break
             cur := PdfFOTBuilder.last_element_in(c, parent)
         }
+    }
+
+    ; the tree begins anew: the document is processed from its root
+    procedure again_whole(mutable this: ref[PdfFOTBuilder])
+    {
+        let host this.host
+        this.root := PdfNode.make(host, PN_GROUP, this.root.chars)
+        this.cur := this.root
+    }
+
+    ; --- an element processed again by itself --------------------------------
+    ;
+    ; The rules of the elements a change is in need not be evaluated again
+    ; where the process context kept what it was when one of them was
+    ; about to be processed (ProcessContext.NodeCapture): that element is
+    ; processed by itself, and what it makes goes where what it made stood.
+
+    ; whether what the process context is at an element is to be kept:
+    ; the number the element is known by, -1 for no
+    function capture_id(this: ref[PdfFOTBuilder], node: ref[GroveNode]) returns int
+    {
+        if this.recording = false or node.element_index < 0
+            return 0 - 1
+        if this.flows_whole(this.cur) = false
+            return 0 - 1
+        this.id_of(node.element_index)
+    }
+
+    ; the element on the way to what changed (its place in the path, from
+    ; the document's element down) that is processed by itself, -1 for
+    ; none: the innermost whose content holds all that changed, that made
+    ; something in the run before, and that `held` says the process
+    ; context was kept for (by the number of the element, 1)
+    function resume_at(this: ref[PdfFOTBuilder], nodes: ref[Array[ref[GroveNode]?]], held: ref[Array[int]]) returns int
+    {
+        var i (nodes.get_length() as int) - 1
+        while i >= 0
+        {
+            let node nodes[i as size_t] as ref[GroveNode]
+            let e node.get_element_index()
+            ; the last element in it
+            var end e
+            var cur PdfFOTBuilder.last_element_in(node, 0x7FFFFFFF)
+            while cur <> null
+            {
+                let c cur as ref[GroveNode]
+                end := c.get_element_index()
+                cur := PdfFOTBuilder.last_element_in(c, 0x7FFFFFFF)
+            }
+            if this.take_from > e and this.take_to <= end + 1 and this.take_from <= end + 1
+            {
+                let id this.id_of(e)
+                if id >= 0 and (id as size_t) < held.get_length()
+                {
+                    if held[id as size_t] = 1 and this.record_of(id) >= 0
+                        return i
+                }
+            }
+            i := i - 1
+        }
+        0 - 1
+    }
+
+    ; the record of what an element made in the initial mode, where it
+    ; made something and is in the tree: its place, -1 for none
+    function record_of(this: ref[PdfFOTBuilder], id: int) returns int
+    {
+        if id < 0 or (id as size_t) >= this.rec_of.get_length()
+            return 0 - 1
+        var r this.rec_of[id as size_t]
+        while r >= 0
+        {
+            if this.recs.at((r * 4) + 1) = 0
+                break
+            r := this.recs.at((r * 4) + 3)
+        }
+        if r < 0
+            return 0 - 1
+        if this.recs.at((r * 4) + 2) >= this.run
+            return 0 - 1
+        if this.rec_first[r as size_t] = null or this.rec_chars[r as size_t] = null
+            return 0 - 1
+        ; (in the tree: seen when the run before was done, or made by the
+        ; first)
+        let first this.rec_first[r as size_t] as ref[PdfNode]
+        if this.run > 2 and first.seen <> this.run - 1
+            return 0 - 1
+        r
+    }
+
+    ; The element at `from` of the path is processed by itself: the path
+    ; is cut to it and what is under it, the container it made its nodes
+    ; in ends before them -- what it makes now goes there --, and the next
+    ; flow object is made with what it was made with then. False where its
+    ; old nodes are not found.
+    procedure resume_begin(mutable this: ref[PdfFOTBuilder], id: int) returns bool
+    {
+        let r this.record_of(id)
+        if r < 0
+            return false
+        let first this.rec_first[r as size_t] as ref[PdfNode]
+        let last this.rec_last[r as size_t] as ref[PdfNode]
+        if first.parent = null
+            return false
+        let container first.parent as ref[PdfNode]
+        var before: ref[PdfNode]? null
+        var n container.first
+        while n <> null
+        {
+            let m n as ref[PdfNode]
+            if m = first
+                break
+            before := n
+            n := m.next
+        }
+        if n = null
+            return false
+        this.resume_container := container
+        this.resume_tail := last.next
+        this.resume_end_was := container.last
+        this.resume_first_was := first
+        this.resume_last_was := last
+        this.resume_before := before
+        last.next := null
+        if before = null
+        {
+            container.first := null
+            container.last := null
+        }
+        else
+        {
+            let b before as ref[PdfNode]
+            b.next := null
+            container.last := before
+        }
+        this.cur := container
+        ; the bracket: as if the flow object around it were open
+        this.resume_chars := this.snapshot()
+        let chars this.rec_chars[r as size_t] as ref[PdfChars]
+        PdfChars.copy(&this.next, chars)
+        this.snap := chars
+        let d this.depth as size_t
+        if d < this.stack.get_length()
+            this.stack.put(d, chars)
+        else
+            this.stack.add(chars)
+        this.depth := this.depth + 1
+        true
+    }
+
+    ; ... and is processed: what stood behind its old nodes stands behind
+    ; the new ones, and what an element it is in made ends (or begins)
+    ; with the new ones where it ended with the old (`above`: the numbers
+    ; of those elements). False where it made nothing.
+    procedure resume_end(mutable this: ref[PdfFOTBuilder], above: ref[Array[int]]) returns bool
+    {
+        if this.resume_container = null
+            return false
+        let container this.resume_container as ref[PdfNode]
+        this.depth := this.depth - 1
+        let chars this.resume_chars as ref[PdfChars]
+        PdfChars.copy(&this.next, chars)
+        this.snap := chars
+        this.cur := this.root
+        var first: ref[PdfNode]? container.first
+        if this.resume_before <> null
+            first := (this.resume_before as ref[PdfNode]).next
+        let last container.last
+        let made first <> null
+        if this.resume_tail <> null
+        {
+            if container.last = null
+                container.first := this.resume_tail
+            else
+            {
+                let l container.last as ref[PdfNode]
+                l.next := this.resume_tail
+            }
+            container.last := this.resume_end_was
+        }
+        if made
+        {
+            var a: size_t 0
+            while a < above.get_length()
+            {
+                let id above[a]
+                if id >= 0 and (id as size_t) < this.rec_of.get_length()
+                {
+                    var r this.rec_of[id as size_t]
+                    while r >= 0
+                    {
+                        if this.rec_last[r as size_t] <> null
+                        {
+                            if (this.rec_last[r as size_t] as ref[PdfNode]) = (this.resume_last_was as ref[PdfNode])
+                                this.rec_last.put(r as size_t, last)
+                        }
+                        if this.rec_first[r as size_t] <> null
+                        {
+                            if (this.rec_first[r as size_t] as ref[PdfNode]) = (this.resume_first_was as ref[PdfNode])
+                                this.rec_first.put(r as size_t, first)
+                        }
+                        r := this.recs.at((r * 4) + 3)
+                    }
+                }
+                a := a + 1
+            }
+        }
+        this.resume_container := null
+        made
     }
 
     ; the last child of a node that is an element with an index up to `most`

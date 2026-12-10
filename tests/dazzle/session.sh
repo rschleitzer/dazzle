@@ -5,9 +5,10 @@
 #
 # Builds dazzle for wasm32-wasip1 (web/build.sh, into a scratch directory)
 # and holds what `Session` of web/engine.mjs keeps against runs of the whole
-# document: the pages apart of the documents of the pdf suite, and keys
-# drawn by chance in tests/dazzle/session/keys.sgml, each set from what the
-# engine kept. tests/dazzle/session.mjs has what is checked. KEYS sets
+# document: the pages apart of the documents of the pdf suite, keys drawn
+# by chance in tests/dazzle/session/keys.sgml, each set from what the
+# engine kept, and changes that are more than text in sections.sgml, each
+# set with what it kept. tests/dazzle/session.mjs has what is checked. KEYS sets
 # another number of keys.
 #
 # Needs a wasi-sdk and node; SKIPPED by name without either.

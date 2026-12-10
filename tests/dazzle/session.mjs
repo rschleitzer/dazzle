@@ -24,7 +24,16 @@
 //    every released page overwritten (SCALY_POISON);
 //  - a key in the title leaves the foot of the pages, which the stylesheet
 //    makes of the title as a string, as it was -- and the next setting of
-//    the whole document says those pages.
+//    the whole document says those pages;
+//  - changes that are more than text, drawn by chance in
+//    session/sections.sgml (that document in parts, and parts in parts) --
+//    paragraphs split and made one, come and gone, notes, marks in a
+//    paragraph and in a cell --, each said as `change` takes it and set
+//    with what the engine kept: the pages are those of a whole run, but
+//    for the numbers of the notes behind a note that came or went; a
+//    change in a part is set WITHOUT a rule of what the part is in, every
+//    one; a key behind each is set from what is kept then; and all of it
+//    with every released page overwritten.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
@@ -113,7 +122,7 @@ let documents = 0, settings = 0, read = 0;
 // keys.sgml as its elements, in their order, each with the runs of its own
 // text (between two child elements, or one and an end of it)
 const source = readFileSync(join(resolve(own), 'keys.sgml'), 'utf8');
-const MIXED = new Set(['title', 'p', 'note', 'trim', 'em', 'plain', 'pre', 'c']);
+const MIXED = new Set(['title', 'head', 'p', 'note', 'trim', 'em', 'plain', 'pre', 'c']);
 function read_document(text) {
   const body = text.indexOf(']>') + 2;
   const parts = [text.slice(0, body)], elements = [], open = [];
@@ -254,11 +263,15 @@ function shape_of(text) {
 // Changes of the document that are more than text, drawn by chance: a
 // paragraph split and two made one, a paragraph or a note gone, a note
 // come in, a phrase marked and a mark taken off, in a paragraph and in a
-// cell, the title another. Each is set with what the engine kept
-// (`change`), and after each a key is typed. Held against a run of the
-// whole document every time.
+// cell, the title another -- in sections.sgml, where the paragraphs are
+// in parts and in parts of parts, and the change is said of the part (or
+// of the paragraph, for a mark) it is in. Each is set with what the
+// engine kept (`change`), and after each a key is typed. Held against a
+// run of the whole document every time. `resumed` counts the changes for
+// which no rule of an element around the one that changed was evaluated.
+const sections = readFileSync(join(resolve(own), 'sections.sgml'), 'utf8');
 async function changes(count, more, what) {
-  let text = source;
+  let text = sections;
   const work = to_wasi(resolve(own));
   const env = environment({ DAZZLE_FONTS: '', ...more });
   const session_files = disk_files(), plain_files = disk_files();
@@ -281,10 +294,10 @@ async function changes(count, more, what) {
   lay();
   let r = await session.set(args);
   if (r.status !== 0) { fail(`${what}: the document is not set (${r.status} ${r.stderr.slice(0, 200)})`); return null; }
-  const done = { changes: 0, exact: 0, numbers: 0, whole: 0, pages: 0, keys: 0, by: {} };
+  const done = { changes: 0, exact: 0, numbers: 0, whole: 0, pages: 0, keys: 0, resumed: 0, deep: 0, by: {} };
   for (let k = 0; k < count; k++) {
     const all = shape_of(text);
-    const blocks = all.filter(e => e.parent === 0 && e.index > 1);
+    const blocks = all.filter(e => e.index > 1 && (e.parent === 0 || all[e.parent].name === 'sec') && e.name !== 'sec' && e.name !== 'head');
     // the text of an element that is its own, as pieces { from, to }
     const own_text = e => { const out = []; let at = e.inside; for (const c of all.filter(c => c.parent === e.index)) { if (c.from > at) out.push({ from: at, to: c.from }); at = c.to; } if (e.close > at) out.push({ from: at, to: e.close }); return out; };
     let name, next, said, numbers = false;
@@ -293,39 +306,44 @@ async function changes(count, more, what) {
       const e = pick(blocks.filter(e => e.name === 'p')), piece = pick(own_text(e).filter(p => p.to - p.from > 4));
       if (!piece) continue;
       const at = piece.from + 1 + draw(piece.to - piece.from - 2);
-      name = 'a paragraph split'; next = text.slice(0, at) + '</p>\n<p>' + text.slice(at); said = { parent: 0, at: e.index, was: e.size, now: e.size + 1 };
+      name = 'a paragraph split'; next = text.slice(0, at) + '</p>\n<p>' + text.slice(at); said = { parent: e.parent, at: e.index, was: e.size, now: e.size + 1 };
     } else if (op === 1) {
-      const pairs = blocks.filter(e => e.name === 'p' && all[e.index + e.size]?.name === 'p' && all[e.index + e.size].parent === 0);
+      const pairs = blocks.filter(e => e.name === 'p' && all[e.index + e.size]?.name === 'p' && all[e.index + e.size].parent === e.parent);
       if (pairs.length === 0) continue;
       const e = pick(pairs), second = all[e.index + e.size];
-      name = 'two paragraphs made one'; next = text.slice(0, e.close) + ' ' + text.slice(second.inside); said = { parent: 0, at: e.index, was: e.size + second.size, now: e.size + second.size - 1 };
+      name = 'two paragraphs made one'; next = text.slice(0, e.close) + ' ' + text.slice(second.inside); said = { parent: e.parent, at: e.index, was: e.size + second.size, now: e.size + second.size - 1 };
     } else if (op === 2) {
       if (blocks.length < 30) continue;
-      const e = pick(blocks.filter(e => e.name !== 'tbl'));
+      // (not the one paragraph of a part: a part has one)
+      const e = pick(blocks.filter(e => e.name !== 'tbl' && (e.parent === 0 || all.filter(o => o.parent === e.parent).length > 2)));
       numbers = e.name === 'note';
-      name = `${e.name === 'note' ? 'a note' : 'a paragraph'} gone`; next = text.slice(0, e.from) + text.slice(e.to); said = { parent: 0, at: e.index, was: e.size, now: 0 };
+      name = `${e.name === 'note' ? 'a note' : 'a paragraph'} gone`; next = text.slice(0, e.from) + text.slice(e.to); said = { parent: e.parent, at: e.index, was: e.size, now: 0 };
     } else if (op === 3) {
       const e = pick(blocks);
       numbers = true;
-      name = 'a note come in'; next = text.slice(0, e.to) + '\n<note>A note <em>come in</em> here, of some words.</note>' + text.slice(e.to); said = { parent: 0, at: e.index + e.size, was: 0, now: 2 };
+      name = 'a note come in'; next = text.slice(0, e.to) + '\n<note>A note <em>come in</em> here, of some words.</note>' + text.slice(e.to); said = { parent: e.parent, at: e.index + e.size, was: 0, now: 2 };
     } else if (op === 4 || op === 5) {
       // (in a paragraph: the paragraph is what changed; in a cell: the cell, in its row)
       const in_cell = op === 5;
-      const e = pick(all.filter(e => in_cell ? e.name === 'c' : e.parent === 0 && (e.name === 'p' || e.name === 'note'))), piece = pick(own_text(e).filter(p => p.to - p.from > 12));
+      const e = pick(in_cell ? all.filter(e => e.name === 'c') : blocks.filter(e => e.name === 'p' || e.name === 'note')), piece = pick(own_text(e).filter(p => p.to - p.from > 12));
       if (!piece) continue;
       const from = piece.from + 1 + draw(piece.to - piece.from - 10), to = from + 3 + draw(5);
-      name = in_cell ? 'a phrase marked in a cell' : 'a phrase marked'; next = text.slice(0, from) + '<em>' + text.slice(from, to) + '</em>' + text.slice(to); said = { parent: e.parent, at: e.index, was: e.size, now: e.size + 1 };
+      name = in_cell ? 'a phrase marked in a cell' : 'a phrase marked'; next = text.slice(0, from) + '<em>' + text.slice(from, to) + '</em>' + text.slice(to);
+      // (said of what the paragraph is in: the paragraph is another; or of the paragraph: a mark came into it)
+      const marks_before = all.filter(c => c.parent === e.index && c.from < from).length;
+      said = in_cell || draw(2) === 0 ? { parent: e.parent, at: e.index, was: e.size, now: e.size + 1 } : { parent: e.index, at: e.index + 1 + marks_before, was: 0, now: 1 };
     } else if (op === 6) {
-      const marks = all.filter(e => e.name === 'em' && all[e.parent].parent === 0);
+      const marks = all.filter(e => e.name === 'em' && blocks.includes(all[e.parent]));
       if (marks.length === 0) continue;
       const e = pick(marks), above = all[e.parent];
-      name = 'a mark taken off'; next = text.slice(0, e.from) + text.slice(e.inside, e.close) + text.slice(e.to); said = { parent: 0, at: above.index, was: above.size, now: above.size - 1 };
+      name = 'a mark taken off'; next = text.slice(0, e.from) + text.slice(e.inside, e.close) + text.slice(e.to);
+      said = draw(2) === 0 ? { parent: above.parent, at: above.index, was: above.size, now: above.size - 1 } : { parent: above.index, at: e.index, was: 1, now: 0 };
     } else if (op === 7) {
       const e = all[1];
       name = 'the title another'; next = text.slice(0, e.inside) + pick(WORDS) + ' ' + text.slice(e.inside); said = { parent: 0, at: 1, was: 1, now: 1 };
     } else {
       const e = pick(blocks.filter(e => e.name === 'p'));
-      name = 'a paragraph come in'; next = text.slice(0, e.to) + '\n<p>A paragraph that came in, <em>with a phrase</em> and with <plain>text joined</plain> to it.</p>' + text.slice(e.to); said = { parent: 0, at: e.index + e.size, was: 0, now: 3 };
+      name = 'a paragraph come in'; next = text.slice(0, e.to) + '\n<p>A paragraph that came in, <em>with a phrase</em> and with <plain>text joined</plain> to it.</p>' + text.slice(e.to); said = { parent: e.parent, at: e.index + e.size, was: 0, now: 3 };
     }
     const where = `${what}, change ${k + 1} (${name}: ${JSON.stringify(said)})`;
     text = next;
@@ -342,6 +360,8 @@ async function changes(count, more, what) {
       return null;
     } else {
       done.pages += changed.changed.length;
+      if (said.parent !== 0) done.deep++;
+      if (changed.resumed && said.parent !== 0) done.resumed++;
       const wrong = await other();
       if (!wrong) return null;
       if (wrong.length === 0) done.exact++;
@@ -388,8 +408,9 @@ const poisoned = plain ? await keys(Math.min(count, 40), { SCALY_POISON: '1' }, 
 const changed = poisoned ? await changes(Math.max(40, Math.floor(count * 0.8)), {}, 'changes') : null;
 const changed_poisoned = changed ? await changes(Math.min(count, 30), { SCALY_POISON: '1' }, 'changes with released pages overwritten') : null;
 
+if (changed && changed.resumed !== changed.deep) fail(`changes: ${changed.deep} were in a part, and ${changed.resumed} of them were set without the rules of what the part is in`);
 if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned) {
   for (const f of failures) console.log('dazzle (session): FAIL ' + f);
   process.exit(1);
 }
-console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages other a change, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten)`);
+console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages other a change, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten)`);

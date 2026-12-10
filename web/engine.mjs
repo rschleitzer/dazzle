@@ -282,7 +282,8 @@ export class Session {
     const read = run.value === 0 ? this.#read() : null;
     if (!read) return { status: 'whole', stdout: run.stdout, stderr: run.stderr };
     this.typable = true;
-    return { status: 0, stdout: run.stdout, stderr: run.stderr, ...read };
+    const resumed = (await this.library.call('dazzle_resumed')).value === 1;
+    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, ...read };
   }
 
   async type(element, from, count, text) {

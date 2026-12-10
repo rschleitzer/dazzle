@@ -346,18 +346,25 @@ files.write('/work/doc.xml', split);
   too.** `change` says that the document's file is written anew and what
   of it is another: the content of ONE element (`parent`, its index among
   the document's elements) -- from the element `at` on, `now` elements
-  stand where `was` stood; every other element is the one it was, in what
-  it was in. The document is parsed and processed again, by the
-  interpreter and into the builder of the setting before -- but an
-  element that did not change, and that what changed is not in, is not
-  processed: the flow objects it made are taken out of the old tree into
-  the new one. Evaluated are the rules of `parent` and of the elements it
-  is in, and of what changed. An element is taken where it stands among
-  display flow objects (a paragraph and what is above it; what is in a
-  paragraph is made anew with it), not in a table, and not if it put
-  content aside for a port. What the stylesheet makes of an element by
-  its neighbours is as it was -- the number of a note behind one that came
-  in --, and so `change`, as `type`, is for the time until the next `set`.
+  stand IN it where `was` stood; every other element is the one it was,
+  in what it was in. The document is parsed again, and of it ONE element
+  is processed, by the interpreter and into the builder of the setting
+  before: `parent`, or the nearest element around it that stands among
+  display flow objects (a paragraph, a section; not a row of a table).
+  Its rule finds what it found when the element was processed last --
+  the style stack, the flow objects open, as they were then, kept --, and
+  what it makes goes where what it made stood; no rule of an element
+  around it is evaluated. In it, an element that did not change and that
+  what changed is not in is not processed either: the flow objects it
+  made are taken out of the old tree. (An element is taken where it
+  stands among display flow objects, not in a table, and not if content
+  it put aside for a port came back outside it.) So what the stylesheet
+  makes of an element by its neighbours, and what the elements AROUND the
+  changed one make of it, is as it was -- the number of a note behind one
+  that came in, a table of contents --, and `change`, as `type`, is for
+  the time until the next `set`. Where nothing was kept for an element
+  around the change, the document is processed from its root, with every
+  rule on the way down. `resumed` of the answer says which it was.
   It answers `'whole'` where it cannot be done, and past half a gigabyte
   more than a setting takes: every changed document read stays in the
   memory until `set` gives it back.
@@ -367,20 +374,21 @@ the print stylesheets of 1.79: a run of the program's kind 960 ms, a
 setting in a session 750 ms, a key 42 ms where the lines stay on their
 pages and 155 ms where a line more moves 250 of them. A book of 154 pages:
 590, 430. A paragraph split, a phrase marked, a paragraph gone, a section
-come in, in the standard: 490 ms, the pages those of a whole setting but
-for the number of the section behind the one that came in.
-`tests/dazzle/session.sh` holds the pages apart against the page
-descriptions of the PDF suite, and against a run of the whole document
-after each: 150 keys drawn by chance, and 110 changes that are more than
-text -- paragraphs split and made one, notes and paragraphs come and gone,
-phrases marked in a paragraph and in a cell, marks taken off --, each with
-a key behind it. Not here: the rules of the elements a change is in are
-evaluated again down to it -- in a book that is the rule that makes the
-table of contents, and half of what such a change takes; the pages behind
-a change are all written again, for the indexes of their elements are
-others; the layout begins at the first page every time; the session keeps
-the memory of the largest setting, and the bytes of the stylesheet loaded
-beside it (80 MB for 1.79).
+come in, in the standard: 280 ms, the pages those of a whole setting --
+but, for the section that came in, the table of contents and the number
+of the section behind it. `tests/dazzle/session.sh` holds the pages apart
+against the page descriptions of the PDF suite, and against a run of the
+whole document after each: 150 keys drawn by chance, and 114 changes that
+are more than text -- paragraphs split and made one, notes and paragraphs
+come and gone, phrases marked in a paragraph and in a cell, marks taken
+off, in parts of the document and in parts of parts --, each with a key
+behind it. Not here: the pages behind a change are all written again, for
+the indexes of their elements are others -- most of what such a change
+still takes; the layout begins at the first page every time; a changed
+document read stays in the memory until the next `set` (80 MB for the
+standard), and what is kept of the elements for `change` is 60 MB of a
+setting of it; the session keeps the memory of the largest setting, and
+the bytes of the stylesheet loaded beside it (80 MB for 1.79).
 
 Building a page takes a [wasi-sdk](https://github.com/WebAssembly/wasi-sdk)
 (`WASI_SDK`, else the last `~/opt/wasi-sdk-*`), whose clang compiles the
