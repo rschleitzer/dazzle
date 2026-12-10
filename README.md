@@ -350,7 +350,11 @@ files.write('/work/doc.xml', split);
   in what it was in. The document is parsed again, and of it ONE element
   is processed, by the interpreter and into the builder of the setting
   before: `parent`, or the nearest element around it that stands among
-  display flow objects (a paragraph, a section; not a row of a table).
+  display flow objects (a paragraph, a section; not a row of a table) --
+  and where the rule of an element `parent` is in processed it in a mode
+  of its own, that element: a title makes nothing by itself where the
+  rule of its section sets it as the heading, and it is the section that
+  is processed for it.
   Its rule finds what it found when the element was processed last --
   the style stack, the flow objects open, as they were then, kept --, and
   what it makes goes where what it made stood; no rule of an element
@@ -359,9 +363,11 @@ files.write('/work/doc.xml', split);
   made are taken out of the old tree. (An element is taken where it
   stands among display flow objects, not in a table, and not if content
   it put aside for a port came back outside it.) So what the stylesheet
-  makes of an element by its neighbours, and what the elements AROUND the
-  changed one make of it, is as it was -- the number of a note behind one
-  that came in, a table of contents --, and `change`, as `type`, is for
+  makes of an element by its neighbours, what elements ELSEWHERE make of
+  the changed one, and what those around it make of it beyond the nearest
+  that shows it, is as it was -- the number of a note behind one that
+  came in, a reference to a heading, a table of contents --, and
+  `change`, as `type`, is for
   the time until the next `set`. Where nothing was kept for an element
   around the change, the document is processed from its root, with every
   rule on the way down. `resumed` of the answer says which it was.
