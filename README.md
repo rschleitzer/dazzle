@@ -351,10 +351,12 @@ files.write('/work/doc.xml', split);
   is processed, by the interpreter and into the builder of the setting
   before: `parent`, or the nearest element around it that stands among
   display flow objects (a paragraph, a section; not a row of a table) --
-  and where the rule of an element `parent` is in processed it in a mode
-  of its own, that element: a title makes nothing by itself where the
-  rule of its section sets it as the heading, and it is the section that
-  is processed for it.
+  and where that one makes nothing by itself and the rule of an element
+  it is in processed it in a mode of its own, that element: a title makes
+  nothing where the rule of its section sets it as the heading, and it is
+  the section that is processed for it. (What makes something by itself
+  is processed by itself, whoever else shows it: a section is in the
+  table of contents by the rule of its book, and is not the book.)
   Its rule finds what it found when the element was processed last --
   the style stack, the flow objects open, as they were then, kept --, and
   what it makes goes where what it made stood; no rule of an element
