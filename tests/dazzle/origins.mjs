@@ -23,6 +23,10 @@
 //  - a mark names an element of the document, and says where it begins
 //    among the lines of its page: in one of them, or before one -- the
 //    marks in the order the page is read in;
+//  - a mark in a line says how its element sets its text -- the size,
+//    the baseline of that text in the line, slanted or bold --, and no
+//    other mark does; in `all` an emphasis says slanted and an element
+//    whose rule makes no sequence does not;
 //  - a line set again (a header, a footer, the head of a table on a later
 //    page) says so, and no other does: in `book` the head of the table is
 //    set again on the page its table goes on to, the same characters as
@@ -64,6 +68,8 @@ function run(dir, fonts, args, more = {}) {
 
 let total_lines = 0, total_runs = 0, total_characters = 0;
 let moded_lines = 0;
+// the marks in a line, which say how their element sets its text, and those of an emphasis among them
+let said_how = 0, slanted = 0;
 for (const [dir, name, fonts] of DOCUMENTS) {
   const plain_path = join(work, name + '.json'), with_path = join(work, name + '.origins.json');
   run(dir, fonts, ['-t', 'canvas', '-o', plain_path, '-d', name + '.dsl', name + '.sgml']);
@@ -102,8 +108,25 @@ for (const [dir, name, fonts] of DOCUMENTS) {
     const at = `${name} page ${p + 1}`;
     const covered = new Map();
     let read = 0;
-    for (const [element, mx, , paragraph, line, within] of page.marks) {
+    for (const mark of page.marks) {
+      const [element, mx, , paragraph, line, within, size, base, how] = mark;
       if (!(element >= 0 && element < elements.length)) fail(`${at}: a mark of element ${element}, of ${elements.length}`);
+      // a mark in a line says how its element sets its text: the size,
+      // where the baseline of that text is, and 1 for slanted, 2 for bold
+      if (mark.length !== 6) {
+        const there = page.lines[line];
+        if (mark.length !== 9 || within !== 1 || !(Number.isInteger(size) && size > 0) || ![0, 1, 2, 3].includes(how)
+          || !(there && Number.isInteger(base) && base >= there[1] && base <= there[1] + there[3] + size))
+          fail(`${at}: the mark of element ${element} says ${JSON.stringify(mark.slice(6))} of how it sets its text`);
+        else {
+          said_how++;
+          // (the emphasis of origins/all.sgml is a sequence set slanted;
+          // an element whose rule makes none is as the text around it)
+          if (name === 'all' && names[element] === 'em' && (how & 1) !== 1) fail(`${at}: the mark of an em does not say its text is slanted`);
+          if (name === 'all' && names[element] === 'plain' && how !== 0) fail(`${at}: the mark of an element without a sequence says ${how}`);
+          if (name === 'all' && names[element] === 'em') slanted++;
+        }
+      }
       marked.set(element, (marked.get(element) || 0) + 1);
       if (paragraph !== 0 && paragraph !== 1) fail(`${at}: the mark of element ${element} says ${paragraph} of its paragraph`);
       if (paragraph === 1) made.add(element);
@@ -222,4 +245,5 @@ if (failures.length > 0) {
 }
 // (the book sets the titles of its chapters and the first paragraphs of its items in a mode)
 if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place)`);
+if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text)`);

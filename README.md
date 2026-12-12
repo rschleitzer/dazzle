@@ -72,7 +72,11 @@ in a table of contents, at the head of pages -- has a run for each showing:
 a line that is set again (a header, a footer, the head of a table on the
 page the table goes on to) says so, and every mark says where its element
 begins among the lines, so that the showing where the document has the text
-is told from the others. A line names the element its paragraph was made
+is told from the others. A mark in a line of text also says how its
+element sets its text -- the size, where the baseline of that text is in the
+line, slanted or bold --, by the first sequence the element's rule makes, or
+as the text around it where the rule makes none: of an element that has no
+character yet, an editor knows so what one typed into it would look like. A line names the element its paragraph was made
 for, and that is the element whose text the paragraph is: a paragraph a
 rule makes for its element and fills with another element processed in a
 mode (a heading, which the rule of a section makes around its title; the
