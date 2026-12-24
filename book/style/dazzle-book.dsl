@@ -27,9 +27,6 @@
 ;; of: every line has its number.
 (define %linenumber-mod% 1)
 
-;; The two columns of the index are of one height on its last page.
-(define %page-balance-columns?% #t)
-
 </style-specification-body>
 </style-specification>
 <external-specification id="dazy" document="dazy.dsl">
