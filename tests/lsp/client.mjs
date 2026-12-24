@@ -1,15 +1,35 @@
 // A client for a language server, as an editor is one: it starts the server,
 // frames messages over its standard input and output, and keeps what the
 // server says without being asked (the problems of each file).
+//
+// A program whose name ends in .wasm is the server as a page keeps it
+// (web/dssslls.mjs beside it, as web/build.sh dssslls leaves them): the same
+// messages, handed to the module one at a time, and the files it reads
+// read from the disk for it.
 
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { readFileSync, statSync, readdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+// the server of a page: its module's file system is the disk, read anew for
+// every message (the suites change files between two of them)
+async function kept(program) {
+  const dir = pathToFileURL(dirname(program)).href;
+  const { MemoryFiles } = await import(dir + '/wasi.mjs');
+  const { Server } = await import(dir + '/dssslls.mjs');
+  const files = new MemoryFiles({}, {
+    fallback(p) { try { const s = statSync(p); return s.isDirectory() ? 'dir' : s.isFile() ? readFileSync(p) : null; } catch { return null; } },
+    fallback_kind(p) { try { const s = statSync(p); return s.isDirectory() ? 'dir' : s.isFile() ? 'file' : null; } catch { return null; } },
+    fallback_list(p) { try { return readdirSync(p); } catch { return null; } },
+  });
+  return { server: new Server(await WebAssembly.compile(readFileSync(program)), { files }), files };
+}
 
 export const uri = path => pathToFileURL(path).href;
 
 export class Client {
   constructor(program, args = []) {
-    this.server = spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'] });
     this.buffer = Buffer.alloc(0);
     this.waiting = new Map();
     this.next = 1;
@@ -18,6 +38,13 @@ export class Client {
     this.messages = [];
     this.heard = [];
     this.asked = [];
+    this.page = program.endsWith('.wasm') ? kept(program) : null;
+    if (this.page) {
+      // it ends when it is told to, or where a call ended the module
+      this.exited = new Promise(resolve => { this.ended = resolve; });
+      return;
+    }
+    this.server = spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'] });
     this.exited = new Promise(resolve => this.server.on('exit', resolve));
     this.server.stdout.on('data', chunk => {
       this.buffer = Buffer.concat([this.buffer, chunk]);
@@ -55,6 +82,17 @@ export class Client {
   }
 
   send(message) {
+    if (this.page) {
+      this.page.then(({ server, files }) => {
+        files.files.clear();
+        return server.tell(message);
+      }).then(said => { for (const one of said) this.take(one); }, e => {
+        for (const { reject } of this.waiting.values()) reject(e);
+        this.waiting.clear();
+        this.ended(String(e && e.message || e));
+      });
+      return;
+    }
     const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }));
     this.server.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
     this.server.stdin.write(body);
@@ -104,6 +142,12 @@ export class Client {
   async stop() {
     await this.request('shutdown', null);
     this.notify('exit', null);
+    if (this.page) {
+      // (everything sent is answered before the module is let go)
+      await (await this.page).server.turn;
+      this.ended(0);
+      return this.exited;
+    }
     this.server.stdin.end();
     return this.exited;
   }

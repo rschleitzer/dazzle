@@ -41,6 +41,10 @@
 #                  the engine, every feature on a small specification, no
 #                  error where the engine has none (tests/lsp/run.sh; SKIPS
 #                  without a node)
+#   dssslls-wasm   the same server as a page keeps it: built as a library
+#                  for wasm32-wasip1 and handed the protocol's messages one
+#                  at a time (web/dssslls.scaly, web/dssslls.mjs;
+#                  tests/lsp/wasm.sh; SKIPS without a wasi-sdk or a node)
 #   onsgmls-build  the parser's event dumper (tests/sgml/build-onsgmls.sh)
 #   sgml           the SGML corpus against it (tests/sgml/run.sh)
 #   opensp         the parser's self-tests (tests/opensp/run.sh, `scaly test`)
@@ -117,6 +121,7 @@ step dazzle-session tests/dazzle/session.sh
 step dazzle-origins env SCALY_POISON=1 tests/dazzle/origins.sh
 step dazzle-page tests/dazzle/page.sh
 step dssslls tests/lsp/run.sh
+step dssslls-wasm tests/lsp/wasm.sh
 
 if step onsgmls-build tests/sgml/build-onsgmls.sh "$LOG/onsgmls"; then
   # On a Windows shell $LOG/onsgmls is a bash front end over

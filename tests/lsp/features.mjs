@@ -323,6 +323,18 @@ edits = await c.request('textDocument/rangeFormatting', { textDocument: { uri: u
 check('a range: its lines and no others', edits.length === 1 && edits[0].range.start.line === 13 && edits[0].newText === '  ', edits);
 edits = await c.request('textDocument/onTypeFormatting', { textDocument: { uri: uri(main) }, position: { line: 18, character: 0 }, ch: '\n', options: { tabSize: 2, insertSpaces: true } });
 check('the line just begun', edits.length === 1 && edits[0].range.start.line === 18, edits);
+// (a line that is empty is left so by the formatting of a range, and indented where it was just begun)
+{
+  const lines = text[main].split('\n'), at = lines.findIndex(l => l.startsWith('(element doc'));
+  const opened = lines.slice(0, at + 1).concat(['', ...lines.slice(at + 1)]).join('\n');
+  c.change(main, ++version, opened);
+  edits = await c.request('textDocument/rangeFormatting', { textDocument: { uri: uri(main) }, range: { start: { line: at + 1, character: 0 }, end: { line: at + 1, character: 0 } }, options: { tabSize: 2, insertSpaces: true } });
+  check('an empty line is left empty by the formatting of a range', at >= 0 && edits.length === 0, [at, edits]);
+  edits = await c.request('textDocument/onTypeFormatting', { textDocument: { uri: uri(main) }, position: { line: at + 1, character: 0 }, ch: '\n', options: { tabSize: 2, insertSpaces: true } });
+  check('... and indented where the Enter key has just begun it', edits.length === 1 && edits[0].range.start.line === at + 1 && edits[0].newText === '  ', edits);
+  edits = await c.request('textDocument/onTypeFormatting', { textDocument: { uri: uri(main) }, position: { line: at + 1, character: 0 }, ch: ')', options: { tabSize: 2, insertSpaces: true } });
+  check('... not behind another key', edits.length === 0, edits);
+}
 c.change(main, ++version, text[main]);
 check('and the file is what it was', (await c.problemsOf(main)).length === 0, await c.problemsOf(main));
 

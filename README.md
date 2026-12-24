@@ -520,7 +520,9 @@ settings.
   coloured by what they are.
 - **Indentation** as Lisp is indented, for a file, a range, and the line
   just begun. Only the white space a line begins with is ever changed, and
-  not that of a line that begins inside a string or inside markup.
+  not that of a line that begins inside a string or inside markup. An empty
+  line is left empty -- but for the one the Enter key has just begun, which
+  is given the room of what will be written in it.
 - **Fixes**: define the missing name, remove the definition nothing uses,
   take away the parenthesis too many, bind an inner definition with `let`.
 
@@ -547,6 +549,66 @@ the largest file answered with that file's problems in 8 ms, measured on
 an Apple M1 Pro). `tests/lsp/vscode.sh` runs the extension in a
 Visual Studio Code named to it.
 
+### In a page
+
+The server runs in a web page too, for an editor that is one:
+
+```sh
+web/build.sh dssslls <dir>
+```
+
+builds it as a library for `wasm32-wasip1` -- `dssslls.wasm`, with
+`dssslls.mjs` and the two files of the WASI host (`library.mjs`,
+`wasi.mjs`). There is no second protocol: `Server` of `dssslls.mjs` keeps
+one instance of the module and gives it the messages of the Language Server
+Protocol one by one, as an editor writes them to the program's standard
+input, and answers what the server wrote for each -- its response, and what
+it says of itself, the problems of a file among them. The files it reads
+are those the page gives it (`MemoryFiles`); a page keeps it in a worker.
+
+```js
+import { MemoryFiles } from './wasi.mjs';
+import { Server } from './dssslls.mjs';
+
+const server = new Server(await WebAssembly.compileStreaming(fetch('dssslls.wasm')),
+  { files: new MemoryFiles({ '/work/book.dsl': bytes }), cwd: '/work' });
+server.said = message => { /* textDocument/publishDiagnostics, ... */ };
+await server.start('file:///work', { lexical: true });
+await server.open('file:///work/book.dsl', text);
+const tokens = await server.request('textDocument/semanticTokens/full',
+  { textDocument: { uri: 'file:///work/book.dsl' } });
+```
+
+- **What a process does is not there, and the server says so**: a page has
+  no engine to start. The server a page keeps names no command among its
+  capabilities, judges nothing on saving, and refuses a command it is asked
+  for all the same with the reason; the page sets the document itself, with
+  the engine it has, and puts the engine's messages where it shows the
+  server's.
+- **An instance that ended is made anew** by the next message, and told
+  again what the one before it was told: how it was begun, its settings,
+  and every text that is open as it stands.
+- **For an editor without a grammar of its own**: with `lexical` (an option
+  at the beginning, or a setting; the program takes it too) the tokens by
+  meaning say the strings, the numbers, the comments and the markup around
+  the expressions as well, a token a line -- what Visual Studio Code has a
+  grammar for, and a page that draws its own text has not.
+- **Two questions of its own**, of the program as of the module:
+  `dsssl/files` (`textDocument`) answers the files of the specification a
+  file belongs to, the main file first; `dsssl/rules` (`textDocument`,
+  `name`) the places of the rules written for an element of that name, in
+  every file of the specification.
+
+The module is 2.8 MB. Under node an instance is made and begun in 11 ms;
+the DocBook print stylesheets are read and judged in 33 ms, and a key in
+their largest file is answered with that file's problems in 12 ms -- half
+again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
+what `tests/lsp/run.sh` asks the program: every feature, the hand that
+types, the 218 stylesheets against the engine's verdicts.
+
+Not here, in a page: the engine's own verdict, and the PDF and the flow
+object tree written by command -- a page's engine is the page's to ask.
+
 ## Test
 
 ```sh
@@ -562,7 +624,8 @@ reference's; `tests/opensp` runs the parser's unit tests.
 With a wasi-sdk and node it runs the corpus and the engine's suites again
 against the programs built for the page, under the page's WASI host
 (`tests/sgml/wasm.sh`, `tests/dazzle/wasm.sh`): the same goldens as the
-native programs. `tests/dazzle/resident.sh` sets the documents of the PDF
+native programs; and the language server's suites against the server built
+for a page (`tests/lsp/wasm.sh`). `tests/dazzle/resident.sh` sets the documents of the PDF
 suite a hundred times each in one instance of the engine and holds the
 memory to what the first rounds took; `tests/dazzle/session.sh` holds a
 document that is edited -- its pages apart, the stylesheet read once, a

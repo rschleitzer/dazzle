@@ -13,6 +13,10 @@
 #                      engine takes the pair (knowledge.mjs)
 #   dssslls-features   every feature on the specification of tests/lsp/data,
 #                      three files that are one stylesheet (features.mjs)
+#   dssslls-page       what an editor without a grammar asks: the strings,
+#                      numbers, comments and markup among the tokens by
+#                      meaning (page.mjs; tests/lsp/wasm.sh asks the same of
+#                      the server as a page keeps it)
 #   dssslls-typing     characters put in and taken out at places drawn by
 #                      chance, every question asked in between: the server
 #                      answers and is still there (typing.mjs)
@@ -53,6 +57,7 @@ ENGINE="$WORK/dazzle"
 fail=0
 "$NODE" tests/lsp/knowledge.mjs "$WORK/dssslls" "$ENGINE" "$WORK/knowledge" upstream/pubtext/xml.dcl || fail=1
 "$NODE" tests/lsp/features.mjs "$WORK/dssslls" tests/lsp/data "$WORK/features" "$ENGINE" || fail=1
+"$NODE" tests/lsp/page.mjs "$WORK/dssslls" tests/lsp/data "$WORK/page" || fail=1
 mkdir -p "$WORK/typing" && cp tests/lsp/data/* "$WORK/typing/"
 LARGE="${DSSSL_STYLESHEETS:-book/dsssl-stylesheets}/print/docbook.dsl"
 if [ -f "$LARGE" ]; then

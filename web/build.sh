@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # web/build.sh — a program of this repository for a web page.
 #
-#   web/build.sh onsgmls|dazzle out-dir [scalyc-binary]
+#   web/build.sh onsgmls|dazzle|dssslls out-dir [scalyc-binary]
 #     out-dir        where the files go
 #     scalyc-binary  compiler to use (default: tests/toolchain.sh — the
 #                    installed scalyc, or SCALYC)
@@ -18,6 +18,12 @@
 # instance of that and calls it for every run, through web/engine.mjs of
 # this repository and web/library.mjs of the standard library, which go
 # beside it.
+# dssslls, the language server for DSSSL, is built as a library ONLY
+# (web/dssslls.scaly) into <out-dir>/dssslls.wasm: the program waits at its
+# standard input for the next message, which a page cannot let a module do,
+# so a page keeps the server and hands it one message at a time, through
+# web/dssslls.mjs of this repository, which goes beside it with wasi.mjs and
+# library.mjs.
 # The pages are web/<program>/index.html; web/<program>/build.sh builds into
 # its own directory, which is then served over HTTP (a module is not loaded
 # from a file: URL).
@@ -26,12 +32,13 @@
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-PROGRAM="${1:?usage: web/build.sh onsgmls|dazzle out-dir [scalyc-binary]}"
-OUT="${2:?usage: web/build.sh onsgmls|dazzle out-dir [scalyc-binary]}"
+PROGRAM="${1:?usage: web/build.sh onsgmls|dazzle|dssslls out-dir [scalyc-binary]}"
+OUT="${2:?usage: web/build.sh onsgmls|dazzle|dssslls out-dir [scalyc-binary]}"
 case "$PROGRAM" in
   onsgmls) package=opensp ;;
   dazzle)  package=dazzle ;;
-  *) echo "web/build.sh: no program $PROGRAM (onsgmls or dazzle)"; exit 2 ;;
+  dssslls) package=dssslls ;;
+  *) echo "web/build.sh: no program $PROGRAM (onsgmls, dazzle or dssslls)"; exit 2 ;;
 esac
 cd "$ROOT"
 
@@ -66,6 +73,19 @@ case "$(uname -s)" in
   *) printf '#!/bin/sh\nexec "%s/bin/clang" --sysroot="%s/share/wasi-sysroot" "$@"\n' "$wasi" "$wasi" > "$TMP/cc"
      chmod 755 "$TMP/cc"; WASI_CC="$TMP/cc" ;;
 esac
+
+# the language server: a library, and what keeps it
+if [ "$PROGRAM" = dssslls ]; then
+  if [ ! -f "$web/library.mjs" ]; then
+    echo "dssslls (wasm): FAIL — no web/library.mjs in the standard library of $home (a Scaly that builds libraries: scaly build --library)"; exit 1
+  fi
+  if ! SCALY_CC="$WASI_CC" "$SCALY" build --target wasm32-wasip1 --library --release web/dssslls.scaly -o "$OUT/dssslls.wasm" > "$TMP/dssslls.log" 2>&1; then
+    echo "dssslls (wasm): FAIL (build of the library)"; tail -8 "$TMP/dssslls.log"; exit 1
+  fi
+  cp "$web/wasi.mjs" "$web/library.mjs" "$HERE/dssslls.mjs" "$OUT/" || exit 1
+  echo "dssslls (wasm): built $OUT/dssslls.wasm ($(wc -c < "$OUT/dssslls.wasm" | tr -d ' ') bytes), the language server as a library, host from $web"
+  exit 0
+fi
 
 src="packages/$package/$(tools/version.sh $package)/programs/$PROGRAM.scaly"
 if ! SCALY_CC="$WASI_CC" "$SCALY" build --target wasm32-wasip1 --release "$src" -o "$OUT/$PROGRAM.wasm" > "$TMP/build.log" 2>&1; then
