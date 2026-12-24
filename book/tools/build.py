@@ -135,10 +135,49 @@ def directive(m):
         return reference.ref(arg)
     raise SystemExit('unknown directive ' + kind)
 
+import index
+
+# A listing of a whole file that a message shown in the same chapter names a
+# line of has its lines numbered, where it is long enough for that to help
+# and short enough for the stylesheet to do it (a row of a table is not
+# divided between two pages). @@body leaves out the head of the file: the
+# numbers begin where the listing does.
+NUMBERED = (9, 45)
+def numbered(t):
+    shown = ''
+    for e in re.findall(r'@@exp ([^@ ]+)@@', t):
+        d, f = e.split('/', 1)
+        path = os.path.join(EX, d, 'expected', f)
+        if os.path.exists(path): shown += d + '\n' + open(path, errors='replace').read() + '\n\f'
+    def listing(m):
+        attributes, kind, arg = m.group(1), m.group(2), m.group(3)
+        if 'linenumbering' in attributes: return m.group(0)
+        d, f = arg.split('/', 1)
+        text = open(os.path.join(EX, arg)).read()
+        first = 1
+        if kind == 'body':
+            rest = text.split('\n', 1)[1]
+            first = 2 + (len(rest) - len(rest.lstrip('\n')))
+            text = rest.lstrip('\n')
+        count = len(text.rstrip('\n').split('\n'))
+        named = any(re.search(r'(^|[\s:/])' + re.escape(os.path.basename(f)) + r':\d+:', part)
+                    for part in shown.split('\f') if part.startswith(d + '\n'))
+        if not named or not (NUMBERED[0] <= count <= NUMBERED[1]): return m.group(0)
+        start = f' startinglinenumber="{first}"' if first != 1 else ''
+        return f'<programlisting{attributes} linenumbering="numbered"{start}>@@{kind} {arg}@@</programlisting>'
+    return re.sub(r'<programlisting([^>]*)>@@(file|body) ([^@ ]+)@@</programlisting>', listing, t)
+# the chapter the terms that only refer to another are laid into
+FIRST = 'first-run'
 names = sys.argv[1:] or [os.path.basename(p)[:-4] for p in sorted(glob.glob(S + '/src/*.xml'))]
 for name in names:
     t = open(f'{S}/src/{name}.xml').read()
+    # the listings first, then the index terms of the text (index.py), and
+    # the tables of reference last: their rows have their terms already
+    t = numbered(t)
+    t = re.sub(r'@@(?!ref )(\w+) ([^@]+)@@', directive, t)
+    t = index.indexed(name, t, sees_here=(name == FIRST))
     t = re.sub(r'@@(\w+) ([^@]+)@@', directive, t)
+    t = index.thinned(t)
     open(f'{OUT}/{name}.xml', 'w').write(t)
     words = len(re.sub(r'<[^>]+>', ' ', t).split())
     print(name, words, 'words')

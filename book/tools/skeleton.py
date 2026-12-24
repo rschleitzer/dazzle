@@ -188,6 +188,33 @@ APPENDICES = [
    OpenJade will find the same and what is different."""),
 ]
 
+# What stands on the title page and on its back.
+INFO = """  <info>
+    <title>The dazzle Book</title>
+    <subtitle>Typesetting and generating code with DSSSL</subtitle>
+    <abstract>
+      <para>dazzle is an engine for DSSSL, the Document Style Semantics and
+        Specification Language of ISO/IEC 10179: it reads an SGML or XML
+        document and a stylesheet and sets pages, or writes text. This
+        book teaches the language from its first expression, describes
+        typesetting and code generation with the engine as it is, and is
+        the reference of its command line, its backends and what it has
+        beyond the standard. Every command it shows was run, and is run
+        again whenever the book is made.</para>
+    </abstract>
+    <legalnotice>
+      <para>This book is a part of dazzle and is distributed with it,
+        under the same licence: the short permissive one of its
+        ancestors, which asks that the copyright notice be kept
+        (<xref linkend="appendix-heritage-licence"/>). The file
+        <filename>LICENSE</filename> of the repository has the
+        text.</para>
+      <para>The book is written in DocBook and was set by dazzle itself,
+        with the dazy stylesheets for DocBook; the stylesheet it is set
+        with lies beside its source.</para>
+    </legalnotice>
+  </info>"""
+
 def clean(text):
     return textwrap.fill(' '.join(text.split()), 76, initial_indent='  ', subsequent_indent='    ')
 
@@ -207,12 +234,14 @@ for cid, title, para in APPENDICES:
         f'<appendix xml:id="{cid}">\n  <title>{title}</title>\n\n  <para>{clean(para).strip()}</para>\n</appendix>\n')
 
 files = TUTORIAL + [c[0] for p in PARTS for c in p[2]] + [a[0] for a in APPENDICES]
-m = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE book SYSTEM "docbook.dtd" [']
+m = ['<?xml version="1.0" encoding="UTF-8"?>',
+     '<!DOCTYPE book PUBLIC "-//dazy//DTD DocBook V5.2.1-Based Variant dazy V1.0//EN"',
+     '  "docbook/dazy.dtd" [']
 for f in files:
     m.append(f'  <!ENTITY {f} SYSTEM "chapters/{f}.xml">')
 m.append(']>')
-m.append('<book xmlns="http://docbook.org/ns/docbook" version="5.0" xml:id="dazzle-book">')
-m.append('  <title>The dazzle Book</title>')
+m.append('<book xmlns="http://docbook.org/ns/docbook" version="5.2" xml:id="dazzle-book">')
+m.append(INFO)
 m.append('')
 m.append('  <part xml:id="tutorial">')
 m.append('    <title>A Tutorial</title>')
@@ -226,6 +255,8 @@ for pid, title, chapters in PARTS:
     m.append('  </part>')
 m.append('')
 for a in APPENDICES: m.append(f'  &{a[0]};')
+m.append('')
+m.append('  <index xml:id="index"/>')
 m.append('')
 m.append('</book>')
 open(f'{OUT}/dazzle-book.xml', 'w').write('\n'.join(m) + '\n')

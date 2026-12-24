@@ -647,7 +647,7 @@ procedures, the units, what the option `-2` adds), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
-none -- on the 337 stylesheets of the book's examples, held against what the
+none -- on the 343 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
 the largest file answered with that file's problems in 12 ms, measured on
@@ -709,7 +709,7 @@ the DocBook print stylesheets are read and judged in 33 ms, and a key in
 their largest file is answered with that file's problems in 12 ms -- half
 again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
 what `tests/lsp/run.sh` asks the program: every feature, the hand that
-types, the 337 stylesheets against the engine's verdicts.
+types, the 343 stylesheets against the engine's verdicts.
 
 Not here, in a page: the engine's own verdict, and the PDF and the flow
 object tree written by command -- a page's engine is the page's to ask.
@@ -746,7 +746,7 @@ suite whose tool is missing is skipped by name.
 
 ## The book
 
-`book/` is The dazzle Book, a first draft, written in DocBook 5.0:
+`book/` is The dazzle Book, a first draft, written in DocBook 5.2:
 `dazzle-book.xml` and a file for each chapter. Its four parts and its
 appendices are written. The first is a tutorial that assumes no Scheme -- a first run,
 expressions, names and procedures, decisions, lists and recursion,
@@ -770,10 +770,13 @@ documents, the backends one by one, the engine against the standard clause
 by clause, what it has beyond the standard, writing stylesheets with the
 language server in an editor, and the engine in a web page. The appendices
 list the forms, the procedures, the flow object classes and the
-characteristics -- made by a script from what the engine itself says of its
+characteristics, of the standard and of the extensions with the backends
+that bind each -- made by a script from what the engine itself says of its
 language (`dssslls --knowledge`), not written by hand --, the messages one
 meets with what each means, how the programs are built and tested, and where
-they come from.
+they come from. It has a title page, footnotes at the foot of the page, and
+an index of some two thousand terms: every name of the language and every
+option where a section speaks of it, and the terms the chapters introduce.
 
 Every command these parts show lies under `book/examples/` with what the
 engine gave, and `book/examples/run.sh` runs them all again and compares
@@ -786,9 +789,40 @@ The chapters are made from `book/src/` by `book/tools/build.py`, which
 takes every listing from those files -- a listing is changed there, not in
 `book/chapters/` -- and the tables of the reference appendices from what
 `dssslls --knowledge` wrote (`book/tools/reference.py`, with a line of
-description for each name in `book/src/lines.txt`); the master file is
-written by `book/tools/skeleton.py`. Not here: the document type and the stylesheets
-the book is set with, which are laid beside it by hand.
+description for each name in `book/src/lines.txt`), lays the index terms
+into the text (`book/tools/index.py`, with what a section is about in
+`book/src/index.txt`), and numbers the lines of a listing that a message
+shown beside it names a line of; the master file is written by
+`book/tools/skeleton.py`.
+
+The book is set by the engine, from the repository alone:
+
+```sh
+cd book
+SP_ENCODING=utf-8 dazzle -t pdf -o dazzle-book.pdf -d style/dazzle-book.dsl docbook/xml.dcl dazzle-book.xml
+```
+
+`book/docbook/` is what it is read and set with: a document type for
+DocBook 5.2.1 (`dazy.dtd`), the SGML declaration for XML, a catalogue, and
+DSSSL stylesheets for DocBook written for dazzle (`dsssl/`, with a README
+that lists their parameters). It is a COPY of the outfit for DocBook of
+[dazy](https://github.com/rschleitzer/dazy), written by that repository's
+`docbook/outfit.py`; `book/docbook/dazy.outfit` is its stamp -- the version
+of the outfit, the day, and the SHA-256 of every file. No file of the copy
+is changed here: what the book wants otherwise stands in a stylesheet of
+its own over the copy, `book/style/dazzle-book.dsl` (it lies in a directory
+of its own because a catalogue beside a stylesheet is applied to it). A
+newer outfit is taken by running the script again, from a checkout of dazy:
+`python3 docbook/outfit.py <dazzle>/book/docbook` writes it in the place of
+an unchanged copy, says what changed, and leaves a changed copy as it is.
+The copy is dazy's and under dazy's licence, the MIT License, © 2026 Ralf
+Schleitzer -- [`book/LICENSE.dazy`](book/LICENSE.dazy) is its text, kept
+beside the copy because the outfit carries none; `dazy.dtd` was written on
+from the DTD of DocBook 5.0 and is held against the schema of DocBook 5.2.1,
+and has the copyright and permission notice of the DocBook schema at its
+head, which asks for exactly that and for a changed schema to be named a
+variant, as this one is; `xml.dcl` is the SGML declaration for XML of the
+Web SGML annex to ISO 8879, with the changes for validating that it names.
 
 ## License
 

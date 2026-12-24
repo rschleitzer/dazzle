@@ -20,6 +20,11 @@ EXPECTED = os.path.join(S, 'examples', '37-reference', 'expected')
 def esc(t):
     return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
+# the kinds of src/lines.txt for what is beyond the standard, and where the
+# engine's answer has them
+EXTENSIONS = {'extension-procedure': 'procedures', 'extension-class': 'flow-object-classes',
+              'extension-characteristic': 'characteristics'}
+
 _loaded = None
 def load():
     global _loaded
@@ -33,10 +38,13 @@ def load():
     for line in open(os.path.join(S, 'src', 'lines.txt')):
         line = line.rstrip('\n')
         if not line or line.startswith('#'): continue
-        m = re.fullmatch(r'\[(\w+)\]', line)
+        m = re.fullmatch(r'\[([\w-]+)\]', line)
         if m: kind = m.group(1); continue
         name, text = line.split('\t')
-        if (kind, name) not in said:
+        if kind.startswith('extension-'):
+            if name not in {e['id'].rsplit('::', 1)[1] for e in knowledge['extensions'][EXTENSIONS[kind]]}:
+                raise SystemExit(f'src/lines.txt: the engine has no {kind} {name}')
+        elif (kind, name) not in said:
             raise SystemExit(f'src/lines.txt: the engine has no {kind} {name}')
         own[kind, name] = text
     _loaded = (knowledge, said, called, symbols, own)
@@ -48,6 +56,16 @@ def line_of(kind, name):
 
 def lit(name):
     return f'<literal>{esc(name)}</literal>'
+
+def rich(text):
+    """A line of src/lines.txt as XML: a name of a section in braces is a
+    reference to it."""
+    return re.sub(r' \{([\w-]+)\}', r' (<xref linkend="\1"/>)', esc(text))
+
+def row_of(name):
+    """A name at the head of its row: the name, and its term for the index."""
+    import index
+    return f'<literal>{esc(name)}</literal>' + index.named(name)
 
 def table(widths, head, rows):
     out = ['<informaltable>', f'  <tgroup cols="{len(widths)}">']
@@ -104,15 +122,6 @@ def own_characteristics():
 def external():
     return [e for e in load()[0]['external-procedures']]
 
-def prolog_values():
-    """What the prolog defines as a value that is a procedure -- (define name
-    (maker ...)) -- and the engine's answer therefore does not name: read from
-    the prolog itself, as the engine lays it out (examples/31-specifications)."""
-    prolog = open(os.path.join(S, 'examples', '31-specifications', 'expected', 'engine', 'builtins.dsl')).read()
-    known = {n['name'] for n in names()}
-    found = re.findall(r'^\(define\s+([^\s()]+)\s+\(', prolog, re.M)
-    return [name for name in found if name not in known]
-
 # ---- what build.py asks for ---------------------------------------------
 
 def count(what):
@@ -132,17 +141,20 @@ def count(what):
     if what == 'own': return len(own_characteristics())
     if what == 'symbols': return len(load()[0]['symbols'])
     if what == 'characters': return len(load()[0]['characters'])
-    if what == 'prolog-values': return len(prolog_values())
-    if what == 'prolog-all': return count('prolog') + len(prolog_values())
     if what == 'external': return len(external())
+    if what == 'procedures2': return len([n for n in names() if 'procedure' in n and n.get('option2')])
+    if what == 'extension-procedures': return len(extensions('procedures'))
+    if what == 'extension-classes': return len(extensions('flow-object-classes'))
+    if what == 'extension-characteristics': return len(extensions('characteristics'))
+    if what == 'extension-characteristics-own':
+        return len([e for e in extensions('characteristics') if owner(e) == 'Dazzle'])
     if what == 'external-standard': return len([e for e in external() if e.startswith('ISO/IEC 10179')])
-    if what == 'external-other': return len([e for e in external() if not e.startswith('ISO/IEC 10179')])
     raise SystemExit(f'reference: nothing to count as {what}')
 
 def forms_table():
     rows = []
     for n in sorted(forms(), key=lambda n: n['name']):
-        rows.append([lit(n['name']), 'with <option>-2</option>' if n.get('option2') else '',
+        rows.append([row_of(n['name']), 'with <option>-2</option>' if n.get('option2') else '',
                      esc(line_of('form', n['name']))])
     return table([3, 2, 9], ['Form', 'Read', 'What it is'], rows)
 
@@ -159,24 +171,64 @@ def procedures_tables():
         rows = []
         for n in groups[key]:
             p = n['procedure']
-            rows.append([lit(n['name']), arguments(p), 'prolog' if p.get('prolog') else '',
+            mark = 'prolog' if p.get('prolog') else 'with <option>-2</option>' if n.get('option2') else ''
+            rows.append([row_of(n['name']), arguments(p), mark,
                          esc(line_of('procedure', n['name']))])
-        out.append(table([5, 2, 2, 10], ['Procedure', 'Arguments', 'Defined in', 'What it gives'], rows))
+        out.append(table([10, 5, 4, 19], ['Procedure', 'Arguments', 'Mark', 'What it gives'], rows))
     return '\n\n'.join(out)
+
+# ---- what is beyond the standard ------------------------------------------
+
+def extensions(what): return load()[0]['extensions'][what]
+
+def owner(e):
+    """Whose an extension is: the owner of its public identifier."""
+    return e['id'].split('//')[0].replace('UNREGISTERED::', '')
+
+def short(e): return e['id'].rsplit('::', 1)[1]
+
+BACKENDS = {'sgml': 'SGML', 'xml': 'XML', 'rtf': 'RTF', 'tex': 'TeX', 'html': 'HTML', 'mif': 'MIF',
+            'pdf': 'PDF', 'fot': 'FOT'}
+def under(e):
+    """The backends an extension is bound under, in a few words."""
+    b = e['backends']
+    if len(b) == len(BACKENDS): return 'all'
+    if set(b) == {'sgml', 'xml'}: return 'SGML, XML'
+    return ', '.join(BACKENDS[x] for x in b)
+
+KINDS = {0: 'A truth value', 1: 'A length', 2: 'A length, or a length with a share of the available space',
+         3: 'A symbol', 4: 'A string', 5: 'A number'}
 
 def external_table():
     rows = []
-    for e in external():
-        if e.startswith('ISO/IEC 10179'): continue
-        rows.append([lit(e.rsplit('::', 1)[1]), lit(e)])
-    return table([3, 9], ['Procedure', 'Public identifier'], rows)
+    for e in sorted(extensions('procedures'), key=short):
+        rows.append([row_of(short(e)), esc(owner(e)), arguments(e),
+                     rich(line_of('extension-procedure', short(e)))])
+    return table([10, 6, 5, 17], ['Procedure', 'Owner', 'Arguments', 'What it gives'], rows)
+
+def extension_classes_table():
+    rows = []
+    for e in sorted(extensions('flow-object-classes'), key=short):
+        text = rich(line_of('extension-class', short(e)))
+        if e.get('atomic'): text += ' It takes no content.'
+        if e['characteristics']:
+            text += ' Its characteristics: ' + ', '.join(lit(x + ':') for x in e['characteristics']) + '.'
+        rows.append([row_of(short(e)), esc(owner(e)), under(e), text.strip()])
+    return table([5, 3, 3, 9], ['Class', 'Owner', 'Bound under', 'What it is'], rows)
+
+def extension_characteristics_table():
+    rows = []
+    for e in sorted(extensions('characteristics'), key=short):
+        rows.append([row_of(short(e) + ':'), esc(owner(e)), under(e), KINDS[e['kind']],
+                     rich(line_of('extension-characteristic', short(e)))])
+    return table([6, 3, 3, 3, 9], ['Characteristic', 'Owner', 'Bound under', 'Value', 'What it says'], rows)
 
 def classes_list():
     out = ['<variablelist>']
     for n in sorted(classes(), key=lambda n: n['name']):
         c = n['class']
         out.append('  <varlistentry>')
-        out.append(f'    <term>{lit(n["name"])}</term>')
+        out.append(f'    <term>{row_of(n["name"])}</term>')
         out.append('    <listitem>')
         text = esc(line_of('class', n['name']))
         if c.get('atomic'): text += ' It takes no content.'
@@ -195,7 +247,7 @@ def own_table():
     for name in sorted(where):
         cs = where[name]
         shown = ', '.join(lit(c) for c in cs) if len(cs) <= 4 else f'{len(cs)} classes'
-        rows.append([lit(name + ':'), shown, esc(line_of('characteristic', name))])
+        rows.append([row_of(name + ':'), shown, esc(line_of('characteristic', name))])
     return table([4, 4, 8], ['Characteristic', 'Of', 'What it says'], rows)
 
 def kind_of(name):
@@ -227,7 +279,7 @@ def inherited_tables():
                 initial = lit(i['initial']) if i.get('initial') else ''
                 text = esc(line_of('characteristic', name))
                 if i.get('ignored'): text = (text + ' Read and not acted on.').strip()
-                rows.append([lit(name + ':'), value, initial, text])
+                rows.append([row_of(name + ':'), value, initial, text])
         if rows:
             out.append(table([5, 5, 2, 7], ['Characteristic', 'Value', 'Initially', 'What it says'], rows))
     return '\n\n'.join(out)
@@ -242,12 +294,14 @@ def ref(arg):
     if what == 'forms': return forms_table()
     if what == 'procedures': return procedures_tables()
     if what == 'external': return external_table()
+    if what == 'extension-classes': return extension_classes_table()
+    if what == 'extension-characteristics': return extension_characteristics_table()
+    if what == 'units2': return words(extensions('units-option2'))
     if what == 'classes': return classes_list()
     if what == 'own': return own_table()
     if what == 'inherited': return inherited_tables()
     if what == 'symbols': return words(sorted(load()[0]['symbols']))
     if what == 'units': return words(load()[0]['units'])
-    if what == 'prolog-values': return words(prolog_values())
     if what == 'characters': return words(load()[0]['characters'][:int(parts[1])])
     raise SystemExit(f'reference: no table {what}')
 
@@ -257,4 +311,8 @@ if __name__ == '__main__':
                        ('characteristic', [{'name': x} for x in
                                            sorted(set(own_characteristics()) | {n['name'] for n in inherited()})])):
         without = [n['name'] for n in pick if not line_of(kind, n['name'])]
+        print(f'{kind}: {len(pick)} names, {len(without)} without a line', *without)
+    for kind, where in EXTENSIONS.items():
+        pick = [short(e) for e in extensions(where)]
+        without = [n for n in pick if not line_of(kind, n)]
         print(f'{kind}: {len(pick)} names, {len(without)} without a line', *without)
