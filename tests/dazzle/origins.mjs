@@ -217,6 +217,20 @@ for (const [dir, name, fonts] of DOCUMENTS) {
     if (lines_of('c') !== 2 || made_for('c') !== 3 || lines_of('p') !== 4 || lines_of('r') !== 0 || made_for('r') !== 1)
       fail(`cells: lines of the paragraphs of ${lines_of('c')} cells, ${lines_of('p')} paragraphs and ${lines_of('r')} rows; paragraphs made for ${[...made].map(e => names[e]).join(' ')}`);
     for (const e of made) if (marked.get(e) !== 1) fail(`cells: the element ${e} (${names[e]}) a paragraph was made for is marked ${marked.get(e) || 0} times`);
+    // A paragraph without content BEHIND the paragraphs of its cell sets
+    // no line: its mark says where it begins, and that is under the last
+    // line of the cell -- not at the top of the cell, where the cell
+    // without content begins.
+    const bare = elements.findIndex((own, e) => names[e] === 'p' && own.length === 0);
+    let under = false;
+    for (const page of doc.pages)
+      for (const [element, , y] of page.marks) {
+        if (element !== bare) continue;
+        const before = page.lines.filter(line => line[6] === bare - 1), last = before[before.length - 1];
+        under = !!last && y >= last[1] + last[3];
+        if (!under) fail(`cells: the paragraph without content behind two paragraphs of a cell begins at ${y}, and the line before it ends at ${last ? last[1] + last[3] : 'no line'}`);
+      }
+    if (!under) fail('cells: no mark of the paragraph without content in a cell');
   }
   if (name !== 'all') continue;
   // every character once

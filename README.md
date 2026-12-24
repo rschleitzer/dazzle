@@ -83,7 +83,10 @@ mode (a heading, which the rule of a section makes around its title; the
 first paragraph of a list item behind its bullet) names that other element,
 as one made in a mode; a paragraph a rule makes and fills with what a
 descendant holds (the cell of a table made by the rule of its row) is that
-descendant's, and is marked as beginning there. The pages themselves are the same with and without it; the
+descendant's, and is marked as beginning there. An element that sets
+nothing begins where what stands before it has got to: a paragraph without
+content behind the lines of a table cell under the last of them, not at the
+top of the cell. The pages themselves are the same with and without it; the
 format is described at `write_canvas` in
 `packages/dazzle/*/dazzle/PdfFOTBuilder.scaly`.
 
