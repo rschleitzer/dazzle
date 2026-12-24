@@ -450,6 +450,27 @@ key set from what the engine kept -- against runs of the whole document. With Ch
 Chrome as a reader does (`tests/sgml/page.sh`, `tests/dazzle/page.sh`). A
 suite whose tool is missing is skipped by name.
 
+## The book
+
+`book/` is The dazzle Book, a first draft, written in DocBook 5.0:
+`dazzle-book.xml` and a file for each chapter. Its first part is written, a
+tutorial that assumes no Scheme -- a first run, expressions, names and
+procedures, decisions, lists and recursion, quantities, the document as a
+tree, construction rules, characteristics and inheritance, sosofos as
+values, modes, a complete stylesheet, a first transformation that writes
+SQL and a C header --, each chapter with exercises and their solutions. The
+parts on typesetting, on transformation and code generation, the reference
+and the appendices are an outline, a paragraph a chapter.
+
+Every command the tutorial shows lies under `book/examples/` with what the
+engine gave, and `book/examples/run.sh` runs them all again and compares
+(`DAZZLE=<engine>`; the SGML declaration for XML is taken from
+`upstream/pubtext/xml.dcl`). The chapters of the tutorial are made from
+`book/src/` by `book/tools/build.py`, which takes every listing from those
+files -- a listing is changed there, not in `book/chapters/`. Not here: the
+document type and the stylesheets the book is set with, which are laid
+beside it by hand.
+
 ## License
 
 The license of the original, see [`LICENSE`](LICENSE): © 1994–1998 James

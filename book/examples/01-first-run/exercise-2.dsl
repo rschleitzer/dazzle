@@ -1,0 +1,5 @@
+<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN">
+
+(element note  (make simple-page-sequence (process-children)))
+(element title (make paragraph font-size: 18pt (process-children)))
+(element para  (make paragraph (process-children)))
