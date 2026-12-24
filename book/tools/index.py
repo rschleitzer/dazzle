@@ -26,38 +26,23 @@ S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def esc(t):
     return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
-def term(primary, secondary=None, tag=None, preferred=False, sortas=None):
-    """One index term. `primary` is text; `tag` the element it is set in."""
+def term(primary, secondary=None, tag=None, preferred=False):
+    """One index term. `primary` is text; `tag` the element it is set in.
+    No term says what it is sorted as: the stylesheet files a term by its
+    letters, whatever signs stand in it or before it, and keeps apart what
+    differs in a capital or a sign."""
     shown = f'<{tag}>{esc(primary)}</{tag}>' if tag else esc(primary)
     how = ' significance="preferred"' if preferred else ''
-    key = f' sortas="{esc(sortas)}"' if sortas else ''
     second = f'<secondary>{esc(secondary)}</secondary>' if secondary else ''
-    return f'<indexterm{how}><primary{key}>{shown}</primary>{second}</indexterm>'
-
-def filed(name):
-    """What a name is filed by, where that is not the name: word by word --
-    a hyphen and the arrow of a conversion count as a space, so that
-    add-char-properties stands before address? --, and every other sign
-    by its number, as a word of its own. The stylesheet knows the order of
-    letters and digits; what it does not know it files in the order of the
-    document, and then color: of two chapters would not be one line."""
-    if not any(c.isalnum() for c in name):
-        return ' '.join('%03d' % ord(c) for c in name)
-    words = name.replace('->', ' ').replace('-', ' ')
-    words = ''.join(c if c.isalnum() or c == ' ' else ' %03d ' % ord(c) for c in words)
-    words = ' '.join(words.split())
-    return words if words != name else None
+    return f'<indexterm{how}><primary>{shown}</primary>{second}</indexterm>'
 
 def named(name, preferred=False):
     """The term of a name of the language, as the appendices file it."""
-    return term(name, tag='literal', preferred=preferred, sortas=filed(name))
+    return term(name, tag='literal', preferred=preferred)
 
 def optioned(name, preferred=False):
-    """The term of an option: filed by its letters, and a capital letter
-    apart from the small one (the stylesheet files both as one)."""
-    word = name.lstrip('-')
-    if len(word) == 1 and word.isupper(): word = word.lower() + ' capital'
-    return term(name, tag='option', preferred=preferred, sortas=word)
+    """The term of an option."""
+    return term(name, tag='option', preferred=preferred)
 
 _loaded = None
 def load():
@@ -230,14 +215,14 @@ if __name__ == '__main__':
     bad = [s for s in sections if s not in ids]
     bad += [k for k in first if k.split(':')[-1] not in terms]
     for b in bad: print('src/index.txt:', b, 'is in no chapter')
-    # a term of the table that is filed as a name of the language is: the
-    # stylesheet would make one line of the two
-    names = {(filed(n) or n).lower(): n for n in plain} | {(filed(n + ':') or n + ':').lower(): n + ':' for n in characteristics}
+    # a term of the table that has the text of a name of the language: the
+    # stylesheet makes one line of two terms of one text
+    names = {n: n for n in plain} | {n + ':': n + ':' for n in characteristics}
     said = {parts(k)[0] for ks in sections.values() for k in ks} | {parts(v)[0] for v in first.values()} | {a for a, b in sees}
     said |= {x for x in terms if x not in first and not any(k.endswith(':' + x) for k in first)}
     for s in sorted(said):
-        if s.lower() in names and s != '-':
-            print('src/index.txt:', repr(s), 'is filed as the name', names[s.lower()]); bad.append(s)
+        if s in names and s != '-':
+            print('src/index.txt:', repr(s), 'is the text of the name', names[s]); bad.append(s)
     print(len(sections), 'sections,', len(first), 'first terms,', len(sees), 'references,',
           len(plain) + len(characteristics), 'names')
     sys.exit(1 if bad else 0)

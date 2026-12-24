@@ -832,14 +832,16 @@ that lists their parameters). It is a COPY of the outfit for DocBook of
 `docbook/outfit.py`; `book/docbook/dazy.outfit` is its stamp -- the version
 of the outfit, the day, and the SHA-256 of every file. No file of the copy
 is changed here: what the book wants otherwise stands in a stylesheet of
-its own over the copy, `book/style/dazzle-book.dsl` (it lies in a directory
-of its own because a catalogue beside a stylesheet is applied to it). A
+its own over the copy, `book/style/dazzle-book.dsl` (in a directory of its
+own: the parser reads a file named `catalog` beside every file it reads, and
+an SGML declaration named there would be the stylesheet's too -- beside the
+document is where such a catalogue comes to lie). A
 newer outfit is taken by running the script again, from a checkout of dazy:
 `python3 docbook/outfit.py <dazzle>/book/docbook` writes it in the place of
 an unchanged copy, says what changed, and leaves a changed copy as it is.
 The copy is dazy's and under dazy's licence, the MIT License, © 2026 Ralf
-Schleitzer -- [`book/LICENSE.dazy`](book/LICENSE.dazy) is its text, kept
-beside the copy because the outfit carries none; `dazy.dtd` was written on
+Schleitzer: [`book/docbook/LICENSE`](book/docbook/LICENSE) is its text, a
+file of the copy; `dazy.dtd` was written on
 from the DTD of DocBook 5.0 and is held against the schema of DocBook 5.2.1,
 and has the copyright and permission notice of the DocBook schema at its
 head, which asks for exactly that and for a changed schema to be named a
