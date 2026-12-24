@@ -6,6 +6,14 @@
 ;; paragraphs, groups and a table, the head of a table with the first row
 ;; of its body. A page holds fourteen lines; every part begins a page, and
 ;; its lines of filling end as close to the foot as the part needs.
+;; And what stays with the next before something that is parted: a row no
+;; page holds (a listing with its numbers beside it, the one row of a
+;; table) -- the heading goes on with its first part where the page has
+;; room for nothing of it, and has at least a line of it under itself
+;; where it has --, the head of a table before such a row, and a listing
+;; of which four lines at least stay together at either end; and a heading
+;; before a row that a page holds and the rest of this one does not, a
+;; listing higher than half a page: it goes on with the row.
 (element doc
   (make simple-page-sequence
     page-width: 100mm page-height: 80mm
@@ -42,6 +50,24 @@
   cell-before-row-border: #t cell-after-row-border: #t
   cell-before-column-border: #t cell-after-column-border: #t
   (make paragraph start-indent: 2pt (process-children))))
+;; a listing with the numbers of its lines: the one row of a table
+(element num (make table
+  (make table-column column-number: 1 width: 8mm)
+  (make table-column column-number: 2 width: 62mm)
+  (make table-part (make table-row (process-children)))))
+(element nn (make table-cell
+  (make paragraph lines: 'asis font-family-name: "Courier" font-size: 8pt quadding: 'end end-indent: 2mm (process-children))))
+(element ll (make table-cell
+  (make paragraph lines: 'asis font-family-name: "Courier" font-size: 8pt (process-children))))
+;; a cell of paragraphs
+(element cc (make table-cell
+  cell-before-row-border: #t cell-after-row-border: #t
+  cell-before-column-border: #t cell-after-column-border: #t
+  (process-children)))
+(element (cc p) (make paragraph start-indent: 2pt (process-children)))
+;; a listing whose first four lines stay together, and its last four
+(element lst (make paragraph lines: 'asis font-family-name: "Courier" font-size: 8pt
+  orphan-count: 4 widow-count: 4 (process-children)))
 </style-specification-body>
 </style-specification>
 </style-sheet>

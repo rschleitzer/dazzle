@@ -80,7 +80,11 @@
 # where a page holds it, and broken where it stands where none does; a
 # caption that stays with the figure before it (keep-with-previous?); the
 # last paragraph of a group that stays with what follows; a group and a
-# paragraph that stay whole (keep:).
+# paragraph that stay whole (keep:); and what stays with the next before
+# something that is parted or moved -- a row no page holds (a listing with
+# its numbers, the one row of a table), with its heading and with the head
+# of its table, a listing of which orphan-count: lines stay together, a
+# row higher than half a page that goes to the next.
 #
 # boxes: a box that is displayed -- its border, its background, both, the
 # text in it standing in by its own indents and spaces; a box in a box; a
@@ -108,6 +112,12 @@
 # of a hyphen, in a language without patterns, with no two hyphens in a
 # row, by the patterns of a country, and ragged; a word parted otherwise
 # than the patterns part it (patterns/hyph-zz.hyp.txt).
+#
+# wraps: lines kept as they are and broken where they are too long (lines:
+# 'asis-wrap) -- the line that goes on indented (asis-wrap-indent:), the
+# line that was broken with a character at its end (asis-wrap-char:), a
+# listing with neither, with either and with both, a line of one word that
+# is parted, and a listing in the cell of a table.
 #
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
@@ -238,6 +248,7 @@ run_case boxes
 run_case tables
 run_case numbers
 run_case hyphens "" patterns
+run_case wraps
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one

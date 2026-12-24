@@ -48,6 +48,11 @@
 //    the page has no room for is marked under the last line, with an
 //    eleventh number, 1 -- and the same paragraph with a letter in it is
 //    the first line of a page more;
+//  - a line kept as it is that was broken (lines: 'asis-wrap) has
+//    asis-wrap-char at its end as text of the stylesheet's -- a run of no
+//    element --, the line behind it begins asis-wrap-indent in, and a
+//    line that ends where the document ends it has neither (wraps.sgml of
+//    the pdf suite);
 //  - a mark in a line says how its element sets its text -- the size,
 //    the baseline of that text in the line, slanted or bold --, and no
 //    other mark does; in `all` an emphasis says slanted and an element
@@ -90,7 +95,7 @@ if (!work) {
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [fixtures, 'footnotes', ''], [origins, 'all', ''], [origins, 'cells', ''],
-  [origins, 'rules', ''], [origins, 'ends', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
+  [origins, 'rules', ''], [origins, 'ends', ''], [fixtures, 'wraps', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -111,6 +116,9 @@ let moded_lines = 0;
 let said_how = 0, slanted = 0;
 // the marks of paragraphs that set nothing, and those beside a line of a paragraph of their kind
 let said_empty = 0, like_seen = 0;
+// the lines of the listings of wraps.sgml that have the stylesheet's
+// character at their end, and those indented behind a line that was broken
+let wrap_glyphs = 0, wrap_indents = 0;
 // the elements of origins/ends.sgml marked on the page of their chapter,
 // and the paragraphs without content there that say their line has no room
 let ends_marked = 0, no_room = 0;
@@ -552,6 +560,43 @@ for (const [dir, name, fonts] of DOCUMENTS) {
     const specks = doc.pages.flatMap(page => page.ops).filter(op => op[0] === 'line' && op[1] === op[3] && op[2] === op[4]);
     if (specks.length > 0) fail(`ends: a rule of no length is drawn: ${JSON.stringify(specks[0])}`);
   }
+  if (name === 'wraps') {
+    // Lines kept as they are and broken (lines: 'asis-wrap): a line that
+    // was broken -- its last character of the document is not followed by
+    // a line end there -- has asis-wrap-char at its end where the
+    // paragraph says one, a text of the stylesheet's and no character of
+    // the document; the line behind it begins asis-wrap-indent in. A line
+    // that ends as the document has it ended has neither, nor has a
+    // paragraph that says neither. (The five listings: nothing said, the
+    // indent, the character, both, and both in the cell of a table.)
+    const listings = names.map((n, e) => n === 'pre' ? e : -1).filter(e => e >= 0);
+    if (listings.length !== 5) fail(`wraps: ${listings.length} listings`);
+    listings.forEach((pre, k) => {
+      const indented = k === 1 || k >= 3, charred = k >= 2;
+      const lines = doc.pages.flatMap(page => page.lines.filter(l => l[6] === pre).map(l => ({ l, page })));
+      const left = Math.min(...lines.map(({ l }) => l[0]));
+      let broken_before = false;
+      lines.forEach(({ l, page }, i) => {
+        const of_document = l[5].filter(r => r[5] >= 0), end = of_document[of_document.length - 1];
+        const others = l[5].filter(r => r[5] < 0 && r[2] >= 0);
+        const glyph = others.filter(r => page.ops[r[2]][6] === '\\' && r === l[5][l[5].length - 1]);
+        if (others.length !== glyph.length) fail(`wraps: line ${i + 1} of listing ${k + 1} has text that is not the document's: ${JSON.stringify(others.map(r => page.ops[r[2]][6]))}`);
+        if (l[0] !== left + (indented && broken_before ? 12000 : 0)) fail(`wraps: line ${i + 1} of listing ${k + 1} begins at ${l[0]}, the listing at ${left}, behind a line that was ${broken_before ? '' : 'not '}broken`);
+        if (indented && broken_before) wrap_indents++;
+        // (a line that ends with the end of the emphasis is not asked how it ends)
+        const behind = end ? elements[end[5]][end[6] + end[4]] : undefined;
+        if (!end || (end[5] !== pre && behind === undefined)) { broken_before = glyph.length > 0 || (i + 1 < lines.length && lines[i + 1].l[0] > left); return; }
+        const broken = i + 1 < lines.length && behind !== undefined && behind !== 0x0A && behind !== 0x0D;
+        if (charred ? glyph.length !== (broken ? 1 : 0) : glyph.length !== 0) fail(`wraps: line ${i + 1} of listing ${k + 1}, ${broken ? 'broken' : 'ended as the document has it'}, has ${glyph.length} characters of the stylesheet at its end`);
+        if (glyph.length > 0) {
+          wrap_glyphs++;
+          const g = glyph[0];
+          if (g[0] + g[1] > l[0] + l[2] + 1 || g[0] < end[0] + end[1] - 1 || l[0] + l[2] > page.width - 28346 + 1) fail(`wraps: the character at the end of line ${i + 1} of listing ${k + 1} is at ${g[0]}, the text ends at ${end[0] + end[1]} and the line at ${l[0] + l[2]}`);
+        }
+        broken_before = broken;
+      });
+    });
+  }
   if (name === 'cells') {
     // The cells are made by the rule of their row: the paragraph of a cell
     // is the cell's all the same -- of the one that has text of its own,
@@ -608,7 +653,8 @@ if (failures.length > 0) {
 if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
 if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
+if (wrap_glyphs < 12 || wrap_indents < 12) { console.log(`dazzle-origins: FAIL ${wrap_glyphs} lines of a listing with the stylesheet's character at their end, ${wrap_indents} indented behind a line that was broken`); process.exit(1); }
 if (no_room !== 1) { console.log(`dazzle-origins: FAIL ${no_room} paragraphs without content say that their line has no room on their page`); process.exit(1); }
 if (ends_marked === 0) { console.log('dazzle-origins: FAIL nothing is marked at the end of a page sequence'); process.exit(1); }
 if (said_empty === 0 || like_seen === 0) { console.log(`dazzle-origins: FAIL ${said_empty} marks of paragraphs that set nothing say how they would set their text, ${like_seen} of them beside a line of a paragraph like them`); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${wrap_glyphs} lines of a listing that were broken with the stylesheet's character at their end, no character of the document, and ${wrap_indents} lines indented behind one that was broken; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);

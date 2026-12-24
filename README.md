@@ -101,7 +101,11 @@ that says so it holds for its last block and its first. A paragraph, a
 display group, a table or a box with `keep:` (`'page`, `#t`) goes to the
 next page whole where the rest of this page does not hold it and a whole
 page does; what no page holds is broken where it stands. The head of a
-table stays with the first row of its body.
+table stays with the first row of its body. What stays with the next
+stays with as much of it as a page begins with: with the first lines of a
+paragraph that `orphan-count:` keeps together, and with the first part of
+a row that is set in parts -- at least one of its lines stands under it,
+or it goes on to the next page with that part.
 
 ```scheme
 (element title   (make paragraph keep-with-next?: #t (process-children)))
@@ -140,6 +144,21 @@ the part and over the head set again. A word that is wider
 than its line, with nothing before it the line could end at, is parted
 where the line ends (the standard leaves that to the formatter; it ran over
 the edge of its column into the next cell).
+
+A line kept as it is and broken where it is too long (`lines: 'asis-wrap`)
+says so: the line that goes on begins `asis-wrap-indent:` in from the start
+indent, and the line that was broken has `asis-wrap-char:` at its end, with
+room left for it -- a line that ends where the document ends it has
+neither. (The original takes the indent for its TeX backend and nothing
+else, and ignores the character.) With `--origins` the character is a text
+of the stylesheet's, a run of no element.
+
+```scheme
+(element programlisting
+  (make paragraph lines: 'asis-wrap font-family-name: "Courier"
+    asis-wrap-indent: 12pt asis-wrap-char: #\\
+    (process-children)))
+```
 
 Page numbers go on behind a page sequence that began them anew
 (`page-number-restart?: #t`, the characteristic of the RTF backend): the
@@ -209,7 +228,9 @@ language another: whoever sets a text lays the file for it there.
 DAZZLE_HYPHENATION=$HOME/hyphenation dazzle -t pdf -o book.pdf -d book.dsl book.xml
 ```
 
-Not here: patterns of any language (the suite has a handful of its own,
+Not here: `lines: 'asis-truncate` (its lines are set as those of `'asis`,
+over the edge, and `asis-truncate-char:` is not drawn); patterns of any
+language (the suite has a handful of its own,
 of no language); a word parted across two elements (the part of a word
 that is set otherwise, an emphasis in it, is parted by itself); a word
 that is spelled otherwise where it is parted; a row that cells span

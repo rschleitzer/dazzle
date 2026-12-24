@@ -48,9 +48,13 @@
 (element em (make sequence font-posture: 'italic (process-children)))
 ;; no flow object of its own: its text is one with the text around it
 (element plain (process-children))
+;; (in a narrow column, so that its lines are broken: the line that goes
+;; on is indented and the one that was broken has a character at its end,
+;; which a key in it moves)
 (element pre
   (make paragraph font-family-name: "Courier" font-size: 9pt line-spacing: 11pt
-    lines: 'asis input-whitespace-treatment: 'preserve space-after: 5pt
+    lines: 'asis-wrap asis-wrap-indent: 10pt asis-wrap-char: #\\ end-indent: 40mm
+    input-whitespace-treatment: 'preserve space-after: 5pt
     (process-children)))
 (element tbl
   (make table space-after: 5pt
