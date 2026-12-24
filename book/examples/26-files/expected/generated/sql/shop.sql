@@ -1,0 +1,3 @@
+-- table customer
+-- table purchase_order
+-- table order_line

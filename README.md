@@ -453,23 +453,35 @@ suite whose tool is missing is skipped by name.
 ## The book
 
 `book/` is The dazzle Book, a first draft, written in DocBook 5.0:
-`dazzle-book.xml` and a file for each chapter. Its first part is written, a
-tutorial that assumes no Scheme -- a first run, expressions, names and
-procedures, decisions, lists and recursion, quantities, the document as a
-tree, construction rules, characteristics and inheritance, sosofos as
-values, modes, a complete stylesheet, a first transformation that writes
-SQL and a C header --, each chapter with exercises and their solutions. The
-parts on typesetting, on transformation and code generation, the reference
-and the appendices are an outline, a paragraph a chapter.
+`dazzle-book.xml` and a file for each chapter. Three of its parts are
+written. The first is a tutorial that assumes no Scheme -- a first run,
+expressions, names and procedures, decisions, lists and recursion,
+quantities, the document as a tree, construction rules, characteristics and
+inheritance, sosofos as values, modes, a complete stylesheet, a first
+transformation that writes SQL and a C header --, each chapter with
+exercises and their solutions. The second is typesetting with the engine as
+it is: groves, the processing model, the flow object classes the PDF
+backend sets, paragraphs and line breaking, page sequences, fonts, tables,
+numbering and cross references, graphics, organising a stylesheet, and the
+page description -- with small stylesheets of its own, not with those of
+DocBook. The third is transformation and code generation: the backend that
+writes text, files and directories, models in XML with a document type and
+a stylesheet that checks them, a generator that writes TypeScript and SQL
+from one model -- names converted with a declared language, values escaped
+for each target, the generator in several specifications, tested against
+approved files and measured on large models --, and the cases in which
+DSSSL is the wrong tool for it. The reference and the appendices are an
+outline, a paragraph a chapter.
 
-Every command the tutorial shows lies under `book/examples/` with what the
+Every command these parts show lies under `book/examples/` with what the
 engine gave, and `book/examples/run.sh` runs them all again and compares
 (`DAZZLE=<engine>`; the SGML declaration for XML is taken from
-`upstream/pubtext/xml.dcl`). The chapters of the tutorial are made from
+`upstream/pubtext/xml.dcl`). The chapters that are written are made from
 `book/src/` by `book/tools/build.py`, which takes every listing from those
-files -- a listing is changed there, not in `book/chapters/`. Not here: the
-document type and the stylesheets the book is set with, which are laid
-beside it by hand.
+files -- a listing is changed there, not in `book/chapters/`; the outline
+is written by `book/tools/skeleton.py`, which leaves a chapter that has a
+file in `book/src/` alone. Not here: the document type and the stylesheets
+the book is set with, which are laid beside it by hand.
 
 ## License
 

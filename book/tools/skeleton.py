@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# skeleton.py -- the chapters that are a title and an opening paragraph, and the master file
+# skeleton.py -- the chapters that are a title and an opening paragraph, and the master file;
+# a chapter with a template in src/ is left alone
 import os, textwrap
 OUT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -185,11 +186,18 @@ APPENDICES = [
 def clean(text):
     return textwrap.fill(' '.join(text.split()), 76, initial_indent='  ', subsequent_indent='    ')
 
+# A chapter that has a template in src/ is written in full and made by
+# build.py: it is not touched here.
+def written(cid):
+    return os.path.exists(f'{OUT}/src/{cid}.xml')
+
 for part in PARTS:
     for cid, title, para in part[2]:
+        if written(cid): continue
         open(f'{OUT}/chapters/{cid}.xml', 'w').write(
             f'<chapter xml:id="{cid}">\n  <title>{title}</title>\n\n  <para>{clean(para).strip()}</para>\n</chapter>\n')
 for cid, title, para in APPENDICES:
+    if written(cid): continue
     open(f'{OUT}/chapters/{cid}.xml', 'w').write(
         f'<appendix xml:id="{cid}">\n  <title>{title}</title>\n\n  <para>{clean(para).strip()}</para>\n</appendix>\n')
 

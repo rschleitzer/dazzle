@@ -1,0 +1,1 @@
+mkdir -p old/out/include && echo "/* struct voucher */" > old/out/include/voucher.h && cd old && dazzle -t sgml -d ../manifest.dsl ../xml.dcl ../shop.xml && cd out && find . -type f | sed 's|^\./||' | grep -v -x -F -f MANIFEST
