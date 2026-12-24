@@ -110,6 +110,11 @@ def classes(): return [n for n in names() if 'class' in n]
 
 def inherited(): return [n for n in names() if 'inherited' in n]
 
+# What the engine says it reads and gives to no backend, and a backend acts
+# on all the same: the PDF backend takes the sign of a broken line from the
+# paragraph's own values (the chapter on paragraphs shows it).
+ACTED_ON = {'asis-wrap-char'}
+
 def own_characteristics():
     """name -> the classes that say it is theirs, for what is not inherited."""
     where = {}
@@ -137,7 +142,7 @@ def count(what):
     if what == 'classes': return len(classes())
     if what == 'atomic': return len([n for n in classes() if n['class'].get('atomic')])
     if what == 'inherited': return len(inherited())
-    if what == 'ignored': return len([n for n in inherited() if n['inherited'].get('ignored')])
+    if what == 'ignored': return len([n for n in inherited() if n['inherited'].get('ignored') and n['name'] not in ACTED_ON])
     if what == 'own': return len(own_characteristics())
     if what == 'symbols': return len(load()[0]['symbols'])
     if what == 'characters': return len(load()[0]['characters'])
@@ -278,7 +283,7 @@ def inherited_tables():
                 value = value[:1].upper() + value[1:] if value and not symbols else value
                 initial = lit(i['initial']) if i.get('initial') else ''
                 text = esc(line_of('characteristic', name))
-                if i.get('ignored'): text = (text + ' Read and not acted on.').strip()
+                if i.get('ignored') and name not in ACTED_ON: text = (text + ' Read and not acted on.').strip()
                 rows.append([row_of(name + ':'), value, initial, text])
         if rows:
             out.append(table([5, 5, 2, 7], ['Characteristic', 'Value', 'Initially', 'What it says'], rows))
