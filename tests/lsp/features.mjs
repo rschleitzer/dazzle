@@ -1,0 +1,393 @@
+// The language server asked as an editor asks it: every feature on a small
+// specification of three files -- a main file, a file its body takes in by
+// an entity, and an external specification found through a catalog.
+//
+//   node features.mjs <dssslls> <data directory> <scratch directory> [dazzle]
+//
+// The data is copied to the scratch directory first: nothing is written into
+// the tree. With an engine the commands that run it are tried as well.
+
+import { Client, uri, place, applied } from './client.mjs';
+import { readFileSync, writeFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [program, data, scratch, engine] = process.argv.slice(2);
+mkdirSync(scratch, { recursive: true });
+cpSync(data, scratch, { recursive: true });
+const main = join(scratch, 'main.dsl'), rules = join(scratch, 'rules.dsl'), lib = join(scratch, 'lib.dsl');
+const text = { [main]: readFileSync(main, 'utf8'), [rules]: readFileSync(rules, 'utf8'), [lib]: readFileSync(lib, 'utf8') };
+
+let checks = 0;
+const failed = [];
+function check(name, ok, detail) {
+  checks++;
+  if (!ok) failed.push(name + (detail !== undefined ? ': ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''));
+}
+const codes = list => list.map(d => d.code).sort().join(' ');
+const labels = result => result.items.map(i => i.label);
+
+const c = new Client(program);
+const started = await c.start(scratch);
+check('the server names itself', started.serverInfo.name === 'dssslls');
+check('positions are counted in UTF-16 code units', started.capabilities.positionEncoding === 'utf-16');
+
+// ---- three files, one specification ---------------------------------------
+c.open(main, text[main]);
+check('the main file has no problem', (await c.problemsOf(main)).length === 0, await c.problemsOf(main));
+c.open(rules, text[rules]);
+check('a file taken in by an entity has none: its names are found in the main file and the library',
+  (await c.problemsOf(rules)).length === 0, await c.problemsOf(rules));
+c.open(lib, text[lib]);
+check('the library\'s definition the main file defines itself is said to be overridden',
+  codes(await c.problemsOf(lib)) === 'overridden', await c.problemsOf(lib));
+
+// a version of a file with one thing replaced, sent as that one change
+let version = 1;
+async function edited(path, what, by, nth = 0) {
+  const [line, character] = place(text[path], what, 0, nth);
+  const lines = what.split('\n');
+  const end = lines.length > 1 ? [line + lines.length - 1, lines.at(-1).length] : [line, character + what.length];
+  c.change(path, ++version, [line, character, ...end, by]);
+  const at = text[path].indexOf(what, nth ? text[path].indexOf(what) + 1 : 0);
+  text[path] = text[path].slice(0, at) + by + text[path].slice(at + what.length);
+  return c.problemsOf(path);
+}
+
+// ---- problems, as one types -------------------------------------------------
+let found = await edited(rules, '(library-space)', '(librari-space)');
+check('a name nothing defines is an error in a rule', found.length === 1 && found[0].code === 'unknown-name' && found[0].severity === 1, found);
+check('... at the name', found[0] && found[0].range.start.line === 10 && found[0].range.start.character === 19 && found[0].range.end.character === 32, found[0]);
+let actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(rules) }, range: found[0].range, context: { diagnostics: found } });
+check('... and a fix defines it', actions.length === 1 && /Define "librari-space"/.test(actions[0].title)
+  && applied(text[rules], actions[0].edit.changes[uri(rules)]).includes('(define (librari-space)\n  #f)\n\n(element (doc p)'), actions);
+found = await edited(rules, '(librari-space)', '(library-space)');
+check('the name put right, the problem is gone', found.length === 0, found);
+
+found = await edited(rules, '(heading-size 1)', '(heading-size)');
+check('too few arguments for a procedure of another file', codes(found) === 'arguments' && /takes 1 argument, here are 0/.test(found[0].message), found);
+found = await edited(rules, '(heading-size)', '(heading-size 1 2)');
+check('too many', codes(found) === 'arguments' && /takes 1 argument, here are 2/.test(found[0].message), found);
+found = await edited(rules, '(heading-size 1 2)', '(heading-size 1)');
+
+found = await edited(rules, 'font-weight:', 'font-wait:');
+check('a keyword that is no characteristic of the class', codes(found) === 'no-characteristic' && /"font-wait:" is no characteristic of the flow object class "paragraph"/.test(found[0].message), found);
+found = await edited(rules, 'font-wait:', 'left-header:');
+check('a characteristic of another class', codes(found) === 'no-characteristic', found);
+found = await edited(rules, 'left-header:', 'font-weight:');
+found = await edited(rules, "'bold", "'bolt");
+check('a symbol the engine does not know as a value', codes(found) === 'no-value', found);
+found = await edited(rules, "'bolt", "'bold");
+found = await edited(rules, '(make paragraph', '(make paragraf');
+check('a class the engine does not have', codes(found) === 'unknown-class', found);
+found = await edited(rules, '(make paragraf', '(make paragraph');
+found = await edited(rules, '(with-mode plain', '(with-mode plane');
+check('a mode nothing defines', codes(found) === 'unknown-mode', found);
+found = await edited(rules, '(with-mode plane', '(with-mode plain');
+check('all of it put right', found.length === 0, found);
+
+found = await edited(rules, "'italic\n      (process-children))))", "'italic\n      (process-children)))");
+check('a parenthesis never closed is said at the one that opens', codes(found) === 'unclosed' && found[0].range.start.line === 13 && found[0].range.start.character === 0, found);
+found = await edited(rules, "'italic\n      (process-children)))", "'italic\n      (process-children)))))");
+check('one too many is said at itself, and a fix takes it away', codes(found) === 'stray-close', found);
+actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(rules) }, range: found[0].range, context: { diagnostics: found } });
+check('... the fix', actions.length === 1 && applied(text[rules], actions[0].edit.changes[uri(rules)]) === readFileSync(join(data, 'rules.dsl'), 'utf8'), actions);
+found = await edited(rules, "'italic\n      (process-children)))))", "'italic\n      (process-children))))");
+found = await edited(rules, '"em")', '"em)');
+check('a string never closed', found.some(d => d.code === 'string-open'), found);
+found = await edited(rules, '"em)', '"em")');
+check('the file is what it was', text[rules] === readFileSync(join(data, 'rules.dsl'), 'utf8') && found.length === 0, found);
+
+found = await edited(main, '(define (twice length)', '(define (twice length)\n  (define half (/ length 2))');
+check('a definition inside a body, which the engine does not read', codes(found) === 'inner-define', found);
+actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(main) }, range: found[0].range, context: { diagnostics: found } });
+check('... and a fix binds the name with a let around the rest',
+  actions.length === 1 && applied(text[main], actions[0].edit.changes[uri(main)]).includes('(define (twice length)\n  (let ((half (/ length 2)))\n  (* 2 length)))'), actions);
+found = await edited(main, '\n  (define half (/ length 2))', '');
+found = await edited(main, '(define %body-size% 10pt)', '(define %body-size% 10pt)\n(define %body-size% 11pt)');
+check('a name defined twice in one specification is the error the engine makes of it',
+  codes(found) === 'defined-twice' && found[0].severity === 1 && found[0].relatedInformation[0].location.range.start.line === 9, found);
+found = await edited(main, '\n(define %body-size% 11pt)', '');
+found = await edited(main, ';; Twice a length.', '(define (never-asked) 1)\n\n;; Twice a length.');
+check('a definition nothing uses is a hint', codes(found) === 'unused' && found[0].severity === 4 && found[0].tags[0] === 1, found);
+actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(main) }, range: found[0].range, context: { diagnostics: found } });
+check('... and a fix removes it', actions.length === 1 && applied(text[main], actions[0].edit.changes[uri(main)]) === readFileSync(join(data, 'main.dsl'), 'utf8'), actions);
+found = await edited(main, '(define (never-asked) 1)\n\n', '');
+found = await edited(main, '&rules;', '&rulez;');
+check('an entity nothing declares (and what only its file used is not used any more)', codes(found) === 'undeclared-entity unused' && found[0].range.start.line === 32, found);
+found = await edited(main, '&rulez;', '&rules;');
+found = await edited(main, 'use="library"', 'use="libary"');
+check('a use that names no specification', codes(found) === 'unknown-use', found);
+found = await edited(main, 'use="libary"', 'use="library"');
+found = await edited(main, '(root\n', '(root\n  (begin 1)\n');
+check('a form of the option -2', codes(found) === 'option-2' && found[0].severity === 2, found);
+found = await edited(main, '(root\n  (begin 1)\n', '(root\n');
+found = await edited(main, '(literal "fixture")', '(make rule (literal "fixture"))');
+check('content in a class that takes none', codes(found) === 'atomic-content' && found[0].severity === 1 && found[0].range.start.character === 28 && found[0].range.end.character === 47, found);
+found = await edited(main, '(make rule (literal "fixture"))', '(make rule orientation: \'horizontal)');
+check('... and none where it has only characteristics', found.length === 0, found);
+found = await edited(main, '(make rule orientation: \'horizontal)', '(literal "fixture")');
+found = await edited(main, '(define (twice length)\n  (* 2 length))', '(define (twice length #!key (times 2) by)\n  (* times length))');
+found = await edited(main, '(twice %body-size%)', '(twice %body-size% time: 3)');
+check('a keyword argument a procedure of the stylesheet has not', codes(found) === 'no-keyword' && /"twice" has no keyword argument "time"/.test(found[0].message), found);
+found = await edited(main, '(twice %body-size% time: 3)', '(twice %body-size% times: 3 by: 1)');
+check('... and those it has', found.length === 0, found);
+found = await edited(main, '(twice %body-size% times: 3 by: 1)', '(twice %body-size%)');
+found = await edited(main, '(define (twice length #!key (times 2) by)\n  (* times length))', '(define (twice length)\n  (* 2 length))');
+found = await edited(main, '(root\n', '(rot\n');
+check('a first word that is no form at the top of a specification', codes(found) === 'unknown-form' && found[0].range.start.line === 21 && found[0].range.start.character === 1 && found[0].range.end.character === 4, found);
+found = await edited(main, '(rot\n', '(root\n');
+found = await edited(main, '(element doc\n', '(element doc (make paragraph))\n(element doc\n');
+check('two rules of one pattern', codes(found) === 'same-pattern', found);
+found = await edited(main, '(element doc (make paragraph))\n', '');
+check('the main file is what it was', text[main] === readFileSync(join(data, 'main.dsl'), 'utf8') && found.length === 0, found);
+
+// ---- the names that fit a place ------------------------------------------------
+const offered = async (path, what, into, nth = 0) => labels(await c.request('textDocument/completion', c.at(path, ...place(text[path], what, into, nth))));
+let offer = await offered(rules, '(make paragraph', 6);
+check('after make: the classes', offer.includes('paragraph') && offer.includes('simple-page-sequence') && !offer.includes('car') && !offer.includes('font-size:'), offer.slice(0, 8));
+offer = await offered(rules, '    font-size:', 4);
+check('in a make of a paragraph: its characteristics and the inherited ones, with their colons',
+  offer.includes('font-size:') && offer.includes('keep-with-next?:') && offer.includes('space-before:') && offer.includes('use:') && !offer.includes('left-header:'), offer.slice(0, 8));
+offer = await offered(main, '    left-header:', 4);
+check('in a make of a page sequence: its own', offer.includes('left-header:') && offer.includes('center-footer:') && !offer.includes('keep-with-next?:'), offer.slice(0, 8));
+offer = await offered(main, "quadding: 'start", 11);
+check('the values of a characteristic', offer.includes("'start") && offer.includes("'justify") && !offer.includes("'bold"), offer.slice(0, 8));
+offer = await offered(rules, '(with-mode plain', 11);
+check('after with-mode: the modes', offer.join(' ') === 'plain', offer);
+offer = await offered(rules, '(heading-size 1)', 5);
+check('a procedure of the main file, offered in the file it takes in', offer.includes('heading-size') && !offer.includes('car'), offer);
+offer = await offered(rules, '(library-space)', 5);
+check('a procedure of the external specification', offer.join(' ') === 'library-space', offer);
+offer = await offered(main, '(= level 1)', 5);
+check('a name bound in the expression around, and no form where no form can stand', offer.includes('level') && offer.includes('length') && !offer.includes('let'), offer.slice(0, 6));
+offer = await offered(main, '(- base 2pt)', 5);
+check('... and one a let binds', offer.includes('base'), offer);
+offer = await offered(main, '2pt', 1);
+check('behind a number: the units', offer.includes('2pt') && offer.includes('2pica') && offer.includes('2cm'), offer);
+offer = await offered(main, '&rules;', 1);
+check('behind an ampersand: the entities', offer.includes('&rules;') && offer.includes('&library;'), offer);
+found = await edited(main, '(literal "fixture")', '(literal (string #\\sp))');
+offer = await offered(main, '#\\sp', 4);
+check('named characters', offer.includes('#\\space'), offer.slice(0, 5));
+found = await edited(main, '(literal (string #\\sp))', '(literal "fixture")');
+found = await edited(main, '(root\n', '(d\n(root\n');
+let result = await c.request('textDocument/completion', c.at(main, ...place(text[main], '(d\n', 2)));
+check('at the top: the forms, and whole rules to fill in',
+  labels(result).includes('define') && labels(result).includes('default') && result.items.some(i => i.label === 'define procedure' && i.insertTextFormat === 2), labels(result).slice(0, 8));
+found = await edited(main, '(d\n(root\n', '(root\n');
+
+// ---- what a name is ---------------------------------------------------------------
+const hover = async (path, what, into, nth = 0) => {
+  const h = await c.request('textDocument/hover', c.at(path, ...place(text[path], what, into, nth)));
+  return h ? h.contents.value : '';
+};
+let said = await hover(main, '(twice %body-size%)', 2);
+check('a procedure of the stylesheet: how it is written, the comment above it, where it stands',
+  said.includes('(define (twice length) ...)') && said.includes('Twice a length.') && said.includes('main.dsl, line 13'), said);
+said = await hover(rules, '(library-space)', 3);
+check('... one of the external specification', said.includes('A space the library gives.') && said.includes('lib.dsl'), said);
+said = await hover(main, '%body-size%\n    quadding', 2);
+check('a variable: the definition that counts, the main file\'s', said.includes('(define %body-size% 10pt)') && said.includes('main.dsl'), said);
+said = await hover(main, '(process-children)', 3);
+check('a procedure of the engine, with its arguments', said.includes('procedure of the engine, 0 arguments') && said.length > 60, said);
+said = await hover(rules, 'font-size:', 2);
+check('an inherited characteristic with its initial value', said.includes('inherited characteristic, a length, initially `10pt`'), said);
+said = await hover(rules, 'keep-with-next?:', 2);
+check('a characteristic that is not inherited', said.includes('not inherited'), said);
+said = await hover(rules, 'paragraph', 2);
+check('a flow object class with its own characteristics', said.includes('flow object class') && said.includes('`keep-with-next?:`'), said);
+said = await hover(rules, '(make', 2);
+check('a form of the language', said.includes('form of the language'), said);
+said = await hover(main, 'base\n', 1);
+check('a name bound in the expression', said.includes('bound in this expression, line 17'), said);
+
+let help = await c.request('textDocument/signatureHelp', c.at(rules, ...place(text[rules], '(heading-size 1)', 14)));
+check('the arguments of a call, as the definition writes them', help && help.signatures[0].label === '(heading-size level)' && help.activeParameter === 0, help);
+found = await edited(main, '(literal "fixture")', '(literal (substring "fixture" 1 ))');
+help = await c.request('textDocument/signatureHelp', c.at(main, ...place(text[main], '"fixture" 1 )', 12)));
+check('... of a procedure of the engine, and which one is being written', help && /^\(substring argument1 argument2 argument3\)$/.test(help.signatures[0].label) && help.activeParameter === 2, help);
+found = await edited(main, '(literal (substring "fixture" 1 ))', '(literal "fixture")');
+
+// ---- where a name is defined and used ---------------------------------------------
+const where = async (method, path, what, into, nth = 0, more = {}) => c.request(method, c.at(path, ...place(text[path], what, into, nth), more));
+let places = await where('textDocument/definition', rules, '(heading-size 1)', 3);
+check('the definition of a procedure, in another file', places.length === 1 && places[0].uri === uri(main) && places[0].range.start.line === 15 && places[0].range.start.character === 9, places);
+places = await where('textDocument/definition', rules, '(library-space)', 3);
+check('... in the external specification', places.length === 1 && places[0].uri === uri(lib) && places[0].range.start.line === 6, places);
+places = await where('textDocument/definition', main, '(= level 1)', 4);
+check('of a bound name: where it is bound', places.length === 1 && places[0].range.start.line === 15 && places[0].range.start.character === 22, places);
+places = await where('textDocument/definition', rules, '(with-mode plain', 12);
+check('of a mode', places.length === 1 && places[0].uri === uri(rules) && places[0].range.start.line === 13, places);
+places = await where('textDocument/definition', main, '&rules;', 3);
+check('of an entity: its declaration', places.length === 1 && places[0].range.start.line === 1, places);
+places = await where('textDocument/definition', main, '%body-size%\n    quadding', 3);
+check('of a name two specifications define: the one the engine takes', places.length === 1 && places[0].uri === uri(main) && places[0].range.start.line === 9, places);
+places = await where('textDocument/references', main, '(define %body-size%', 10, 0, { context: { includeDeclaration: true } });
+check('every place of a name, in every file of the specification', places.length === 4 && places.filter(p => p.uri === uri(lib)).length === 1, places);
+places = await where('textDocument/references', main, '(define %body-size%', 10, 0, { context: { includeDeclaration: false } });
+check('... without the definitions', places.length === 2, places);
+places = await where('textDocument/references', rules, "(mode plain", 7, 0, { context: { includeDeclaration: true } });
+check('the places of a mode', places.length === 2, places);
+places = await where('textDocument/documentHighlight', main, 'base\n', 1);
+check('the places of a bound name in its file, the one that binds it marked', places.length === 3 && places.filter(p => p.kind === 3).length === 1, places);
+places = await where('textDocument/implementation', rules, '"em"', 2);
+check('the rules for an element named in a string', places.length === 1 && places[0].range.start.line === 14, places);
+places = await where('textDocument/implementation', rules, '(doc p)', 5);
+check('... and in a pattern', places.length === 1 && places[0].range.start.line === 8, places);
+
+// ---- who calls whom ---------------------------------------------------------------------
+let items = await c.request('textDocument/prepareCallHierarchy', c.at(rules, ...place(text[rules], '(heading-size 1)', 3)));
+check('a procedure asked for its calls: its definition', items.length === 1 && items[0].name === 'heading-size' && items[0].uri === uri(main) && items[0].selectionRange.start.line === 15, items);
+let callers = await c.request('callHierarchy/incomingCalls', { item: items[0] });
+check('who calls it: a rule of another file', callers.length === 1 && callers[0].from.name === 'element title' && callers[0].from.uri === uri(rules)
+  && callers[0].fromRanges.length === 1 && callers[0].fromRanges[0].start.line === 3, callers);
+let called = await c.request('callHierarchy/outgoingCalls', { item: items[0] });
+check('whom it calls: what the stylesheet defines, and not what the engine has', called.map(o => o.to.name).join(' ') === 'twice %body-size%' && called[0].fromRanges[0].start.line === 16, called);
+called = await c.request('callHierarchy/outgoingCalls', { item: callers[0].from });
+check('... and a rule: across the files and into the library', called.map(o => o.to.name).join(' ') === 'heading-size', called);
+
+// ---- another name for a name --------------------------------------------------------
+let rename = await where('textDocument/rename', main, '(twice %body-size%)', 2, 0, { newName: 'double' });
+check('a procedure renamed where it is defined and where it is used',
+  applied(text[main], rename.changes[uri(main)]) === text[main].replaceAll('twice', 'double') && Object.keys(rename.changes).length === 1, rename);
+rename = await where('textDocument/rename', rules, '(heading-size 1)', 2, 0, { newName: 'size-of-heading' });
+check('... across the files', Object.keys(rename.changes).length === 2
+  && applied(text[rules], rename.changes[uri(rules)]).includes('(size-of-heading 1)') && applied(text[main], rename.changes[uri(main)]).includes('(define (size-of-heading level)'), rename);
+rename = await where('textDocument/rename', main, 'base\n', 1, 0, { newName: 'b' });
+check('a bound name, in its expression only', rename.changes[uri(main)].length === 3 && applied(text[main], rename.changes[uri(main)]).includes('(let ((b (twice %body-size%)))'), rename);
+const refused = async (path, what, into, newName) => where('textDocument/rename', path, what, into, 0, { newName }).then(() => '', e => e.message);
+check('refused: a name of the engine', /engine's/.test(await refused(main, '(process-children)', 3, 'x')), await refused(main, '(process-children)', 3, 'x'));
+check('refused: a name the specification has already', /defines this name already/.test(await refused(main, '(twice %body-size%)', 2, 'heading-size')));
+check('refused: a name of the engine as the new one', /engine has this name/.test(await refused(main, '(twice %body-size%)', 2, 'car')));
+check('refused: what is no name', /no name of the expression language/.test(await refused(main, '(twice %body-size%)', 2, 'two words')));
+check('refused: a bound name the expression already binds', /binds this name already/.test(await refused(main, 'base\n', 1, 'level')));
+check('refused: a bound name that would hide what the expression uses', /would hide/.test(await refused(main, 'base\n', 1, 'twice')));
+check('refused: a name for a procedure that an expression using it binds itself', /binds the new one itself/.test(await refused(main, '(twice %body-size%)', 2, 'base')));
+let prepared = await where('textDocument/prepareRename', main, '(twice %body-size%)', 2);
+check('what will be renamed is said before', prepared.start.character === 15 && prepared.end.character === 20, prepared);
+
+// ---- the outline ---------------------------------------------------------------------
+let outline = await c.request('textDocument/documentSymbol', { textDocument: { uri: uri(main) } });
+check('the outline of the main file', outline.map(s => s.name).join(' | ') === '%body-size% | twice | heading-size | root | element doc', outline.map(s => s.name));
+outline = await c.request('textDocument/documentSymbol', { textDocument: { uri: uri(rules) } });
+check('a mode holds its rules', outline.map(s => s.name).join(' | ') === 'element title | element (doc p) | mode plain' && outline[2].children[0].name === 'element em', outline);
+let symbols = await c.request('workspace/symbol', { query: 'space' });
+check('the definitions of every file by a part of their name', symbols.map(s => s.name).join(' ') === 'library-space', symbols);
+let folds = await c.request('textDocument/foldingRange', { textDocument: { uri: uri(main) } });
+check('forms fold', folds.some(f => f.startLine === 15 && f.endLine === 19) && folds.some(f => f.startLine === 0 && f.endLine === 3), folds);
+let selection = await c.request('textDocument/selectionRange', { textDocument: { uri: uri(main) }, positions: [{ line: 17, character: 12 }] });
+let chain = [];
+for (let s = selection[0]; s; s = s.parent) chain.push(`${s.range.start.line}:${s.range.start.character}`);
+check('the expressions around a place, each inside the next', chain.join(' ') === '17:11 17:8 17:4 16:2 15:0', chain);
+
+let tokens = await c.request('textDocument/semanticTokens/full', { textDocument: { uri: uri(main) } });
+const types = started.capabilities.semanticTokensProvider.legend.tokenTypes;
+const seen = {};
+{
+  let line = 0, column = 0;
+  const lines = text[main].split('\n');
+  for (let i = 0; i < tokens.data.length; i += 5) {
+    line += tokens.data[i];
+    column = tokens.data[i] ? tokens.data[i + 1] : column + tokens.data[i + 1];
+    seen[`${lines[line].slice(column, column + tokens.data[i + 2])}@${line}`] = types[tokens.data[i + 3]] + (tokens.data[i + 4] ? '+' + tokens.data[i + 4] : '');
+  }
+}
+check('names by what they are', seen['twice@12'] === 'function+1' && seen['length@12'] === 'parameter+1' && seen['length@13'] === 'parameter'
+  && seen['*@13'] === 'function+2' && seen['define@12'] === 'keyword' && seen['simple-page-sequence@22'] === 'class+2' && seen['left-header:@23'] === 'property'
+  && seen['%body-size%@28'] === 'variable' && seen['doc@26'] === 'type', seen);
+tokens = await c.request('textDocument/semanticTokens/full', { textDocument: { uri: uri(rules) } });
+check('... a mode among them', tokens.data.length > 0 && tokens.data.filter((v, i) => i % 5 === 3 && v === types.indexOf('namespace')).length === 2, tokens.data.length);
+
+// ---- the indentation ---------------------------------------------------------------------
+const flat = text[main].split('\n').map(l => /^\s*[<&\]]/.test(l) ? l : l.trimStart()).join('\n');
+c.change(main, ++version, flat);
+let edits = await c.request('textDocument/formatting', { textDocument: { uri: uri(main) }, options: { tabSize: 2, insertSpaces: true } });
+check('a file without indentation gets the one it had', applied(flat, edits) === text[main], applied(flat, edits));
+c.change(main, ++version, text[main]);
+edits = await c.request('textDocument/formatting', { textDocument: { uri: uri(main) }, options: { tabSize: 2, insertSpaces: true } });
+check('a file as it should be is left alone', edits.length === 0, edits);
+const wild = text[main].replace('(define (twice length)\n  (* 2 length))',
+  '(define (words)\n\t\t(string-append "one\n   two"\n"three"))\n<![CDATA[\n(define (less a b)\n      (< a b))\n]]>\n<!-- a comment\n      of two lines -->\n(define (twice length)\n(* 2 length))');
+c.change(main, ++version, wild);
+edits = await c.request('textDocument/formatting', { textDocument: { uri: uri(main) }, options: { tabSize: 2, insertSpaces: true } });
+const tidy = applied(wild, edits);
+check('what a string holds, markup, and what a marked section protects from markup: a line that begins in a string or in markup is left as it is',
+  tidy.includes('(define (words)\n  (string-append "one\n   two"\n                 "three"))\n<![CDATA[\n(define (less a b)\n  (< a b))\n]]>\n<!-- a comment\n      of two lines -->\n(define (twice length)\n  (* 2 length))'), tidy);
+check('no token is changed: the text without the white space its lines begin with is the same',
+  tidy.split('\n').map(l => l.trimStart()).join('\n') === wild.split('\n').map(l => l.trimStart()).join('\n'));
+c.change(main, ++version, tidy);
+edits = await c.request('textDocument/formatting', { textDocument: { uri: uri(main) }, options: { tabSize: 2, insertSpaces: true } });
+check('formatted again, nothing changes', edits.length === 0, edits);
+c.change(main, ++version, flat);
+edits = await c.request('textDocument/rangeFormatting', { textDocument: { uri: uri(main) }, range: { start: { line: 12, character: 0 }, end: { line: 14, character: 0 } }, options: { tabSize: 2, insertSpaces: true } });
+check('a range: its lines and no others', edits.length === 1 && edits[0].range.start.line === 13 && edits[0].newText === '  ', edits);
+edits = await c.request('textDocument/onTypeFormatting', { textDocument: { uri: uri(main) }, position: { line: 18, character: 0 }, ch: '\n', options: { tabSize: 2, insertSpaces: true } });
+check('the line just begun', edits.length === 1 && edits[0].range.start.line === 18, edits);
+c.change(main, ++version, text[main]);
+check('and the file is what it was', (await c.problemsOf(main)).length === 0, await c.problemsOf(main));
+
+// ---- the names of the document type ------------------------------------------------------------
+c.notify('workspace/didChangeConfiguration', { settings: { dsssl: { document: 'doc.xml', declaration: 'xml.dcl', engine: engine || 'dazzle', checkOnSave: false } } });
+offer = await offered(main, '(element doc', 9);
+check('after element: the elements of the document type of the configured document', offer.slice().sort().join(' ') === 'doc em p title', offer);
+found = await edited(main, '(literal "fixture")', '(literal (attribute-string ""))');
+offer = await offered(main, '(attribute-string ""))', 19);
+check('in the string of attribute-string: its attributes, a parameter entity read', offer.slice().sort().join(' ') === 'align id role', offer);
+found = await edited(main, '(literal (attribute-string ""))', '(literal "fixture")');
+found = await edited(rules, '(element title', '(element titel');
+check('a rule for an element the document type has not is a warning', codes(found) === 'unknown-element' && found[0].severity === 2, found);
+found = await edited(rules, '(element titel', '(element title');
+
+// ---- the protocol -----------------------------------------------------------------------------
+check('a request the server has no answer for is answered with nothing', await c.request('textDocument/inlayHint', { textDocument: { uri: uri(main) } }) === null);
+check('... and one that is none of a document', await c.request('workspace/willRenameFiles', {}) === null);
+c.notify('$/setTrace', { value: 'off' });
+check('a notification it does not know is passed over', (await c.problemsOf(main)).length === 0);
+c.notify('textDocument/didClose', { textDocument: { uri: uri(lib) } });
+check('of a file that was closed nothing is said any more', (await c.problemsOf(lib)).length === 0);
+
+// ---- a file nobody has open changes on the disk ---------------------------------------------
+check('the editor was asked to tell of the files', c.asked.length === 1 && c.asked[0].method === 'client/registerCapability'
+  && c.asked[0].params.registrations[0].method === 'workspace/didChangeWatchedFiles', c.asked);
+writeFileSync(lib, text[lib].replace('(define (library-space)', '(define (library-gap)'));
+c.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(lib), type: 2 }] });
+found = await c.problemsOf(rules);
+check('changed there, it is read again', codes(found) === 'unknown-name', found);
+rmSync(lib);
+c.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(lib), type: 3 }] });
+found = await c.problemsOf(main);
+check('gone, it is missed where it is named', codes(found) === 'missing-file' && found[0].range.start.line === 36, found);
+writeFileSync(lib, text[lib]);
+c.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(lib), type: 1 }] });
+check('and back, all is well', (await c.problemsOf(main)).length === 0 && (await c.problemsOf(rules)).length === 0, [await c.problemsOf(main), await c.problemsOf(rules)]);
+
+// ---- the engine's own verdict --------------------------------------------------------------------
+if (engine) {
+  writeFileSync(join(scratch, 'xml.dcl'), readFileSync(join(data, '..', '..', '..', 'upstream', 'pubtext', 'xml.dcl')));
+  found = await edited(rules, "font-weight: 'bold", 'font-weight: "bold"');
+  check('what only the engine knows is no problem while it is typed', found.length === 0, found);
+  writeFileSync(rules, text[rules]);
+  said = await c.request('workspace/executeCommand', { command: 'dsssl.check', arguments: [uri(rules)] });
+  found = await c.problemsOf(rules);
+  check('the engine run on the document says it at its place', /the engine said one thing/.test(said) && found.length === 1 && found[0].source === 'dazzle'
+    && /invalid value for "font-weight" characteristic/.test(found[0].message) && found[0].range.start.line === 4 && found[0].severity === 1, [said, found]);
+  check('... and the editor is told', c.messages.length === 1 && c.messages[0] === said, c.messages);
+  found = await edited(rules, 'font-weight: "bold"', "font-weight: 'bold");
+  writeFileSync(rules, text[rules]);
+  said = await c.request('workspace/executeCommand', { command: 'dsssl.check', arguments: [uri(main)] });
+  check('put right, it says nothing', /the engine said nothing/.test(said) && (await c.problemsOf(rules)).length === 0, said);
+  said = await c.request('workspace/executeCommand', { command: 'dsssl.buildPdf', arguments: [uri(main)] });
+  check('the PDF built beside the main file', /written: .*main\.dsl\.pdf/.test(said) && existsSync(main + '.pdf') && readFileSync(main + '.pdf').subarray(0, 5).toString() === '%PDF-', said);
+  said = await c.request('workspace/executeCommand', { command: 'dsssl.buildFot', arguments: [uri(main)] });
+  check('the flow object tree', existsSync(main + '.fot') && readFileSync(main + '.fot', 'utf8').includes('<simple-page-sequence'), said);
+}
+
+const code = await c.stop();
+check('the server ends when it is told to', code === 0, code);
+
+if (failed.length) {
+  console.log(`dssslls-features: FAIL (${failed.length} of ${checks} checks)`);
+  for (const f of failed) console.log('  ' + f.slice(0, 900));
+  process.exit(1);
+}
+console.log(`dssslls-features: PASS (${checks} checks: problems as they are typed and their fixes; completion; hover and the arguments of a call; definitions, references, calls and renaming across the files of a specification; the outline; folding, selection, names by meaning; indentation${engine ? "; the engine's own verdict, a PDF and a flow object tree" : ''})`);

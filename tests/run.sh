@@ -36,6 +36,11 @@
 #   dazzle-page    the engine's web page (web/dazzle/) in headless Chrome: set,
 #                  drawn, an error shown, the scale changed (tests/dazzle/
 #                  page.sh; SKIPS without a wasi-sdk or Chrome)
+#   dssslls        the language server for DSSSL, spoken to over its standard
+#                  input and output: what it knows of the language against
+#                  the engine, every feature on a small specification, no
+#                  error where the engine has none (tests/lsp/run.sh; SKIPS
+#                  without a node)
 #   onsgmls-build  the parser's event dumper (tests/sgml/build-onsgmls.sh)
 #   sgml           the SGML corpus against it (tests/sgml/run.sh)
 #   opensp         the parser's self-tests (tests/opensp/run.sh, `scaly test`)
@@ -111,6 +116,7 @@ step dazzle-resident env SCALY_POISON=1 tests/dazzle/resident.sh
 step dazzle-session tests/dazzle/session.sh
 step dazzle-origins env SCALY_POISON=1 tests/dazzle/origins.sh
 step dazzle-page tests/dazzle/page.sh
+step dssslls tests/lsp/run.sh
 
 if step onsgmls-build tests/sgml/build-onsgmls.sh "$LOG/onsgmls"; then
   # On a Windows shell $LOG/onsgmls is a bash front end over

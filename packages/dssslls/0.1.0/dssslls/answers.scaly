@@ -1,0 +1,1483 @@
+; answers.scaly - what the server says of a file: its problems, where a name
+; is defined and used, its outline, its tokens by meaning.
+
+use json.Writer.JsonWriter
+use dssslls.tx
+use dssslls.names.NameIndex
+use dssslls.knowledge.Knowledge
+use dssslls.knowledge.Known
+use dssslls.reader.Tok
+use dssslls.reader.EntityDecl
+use dssslls.reader.Tag
+use dssslls.reader.Flaw
+use dssslls.study.FileInfo
+use dssslls.study.Def
+use dssslls.study.Use
+use dssslls.sheet.Workspace
+use dssslls.sheet.Sheet
+use dssslls.sheet.Symbol
+use dssslls.sheet.Member
+use dssslls.sheet.Missing
+use dssslls.sheet.Finding
+
+; a variable, a procedure, a language, a page model: what an expression names
+define KINDS_VALUE: int 10246
+define KINDS_MODE: int 256
+define KINDS_CLASS: int 512
+define KINDS_CHARACTERISTIC: int 1024
+define KINDS_ELEMENT: int 16
+
+define answers
+{
+    procedure position(mutable w: ref[JsonWriter], f: ref[FileInfo], offset: int)
+    {
+        let t f.source.as_slice()
+        w.begin_object()
+        w.key("line")
+        w.integer(tx.line_of(f.lines, offset) as i64)
+        w.key("character")
+        w.integer(tx.column_of(t, f.lines, offset) as i64)
+        w.end_object()
+    }
+
+    procedure range(mutable w: ref[JsonWriter], f: ref[FileInfo], start: int, stop: int)
+    {
+        w.begin_object()
+        w.key("start")
+        answers.position(w, f, start)
+        w.key("end")
+        answers.position(w, f, stop)
+        w.end_object()
+    }
+
+    procedure uri(mutable w: ref[JsonWriter], f: ref[FileInfo])
+    {
+        let u tx.uri_of_path(f.path.as_slice())
+        w.text(u.as_slice())
+    }
+
+    procedure location(mutable w: ref[JsonWriter], f: ref[FileInfo], start: int, stop: int)
+    {
+        w.begin_object()
+        w.key("uri")
+        answers.uri(w, f)
+        w.key("range")
+        answers.range(w, f, start, stop)
+        w.end_object()
+    }
+
+    ; the text of a token; a keyword without its colon
+    function name(f: ref[FileInfo], tok: int) returns Slice[u8]
+    {
+        let k f.toks[tok as size_t]
+        if k.kind = T_KEYWORD
+            return tx.part(f.source.as_slice(), k.start, k.stop - 1)
+        tx.part(f.source.as_slice(), k.start, k.stop)
+    }
+
+    ; The token an offset is in or right behind; -1: none.
+    function token_at(f: ref[FileInfo], offset: int) returns int
+    {
+        var lo 0
+        var hi (f.toks.get_length() as int) - 1
+        var found 0 - 1
+        while lo <= hi
+        {
+            let mid (lo + hi) / 2
+            if f.toks[mid as size_t].start <= offset
+            {
+                found := mid
+                lo := mid + 1
+            }
+            else
+                hi := mid - 1
+        }
+        if found < 0
+            return 0 - 1
+        if f.toks[found as size_t].stop >= offset
+            return found
+        0 - 1
+    }
+
+    ; the last token that begins before an offset, -1: none
+    function token_before(f: ref[FileInfo], offset: int) returns int
+    {
+        var lo 0
+        var hi (f.toks.get_length() as int) - 1
+        var found 0 - 1
+        while lo <= hi
+        {
+            let mid (lo + hi) / 2
+            if f.toks[mid as size_t].start < offset
+            {
+                found := mid
+                lo := mid + 1
+            }
+            else
+                hi := mid - 1
+        }
+        found
+    }
+
+    ; the parenthesis an offset stands in, -1: at the top
+    function enclosing(f: ref[FileInfo], offset: int) returns int
+    {
+        let before answers.token_before(f, offset)
+        if before < 0
+            return 0 - 1
+        let k f.toks[before as size_t]
+        if k.kind = T_OPEN
+        {
+            if (k.mate < 0) or (f.toks[k.mate as size_t].start >= offset)
+                return before
+            return k.parent
+        }
+        k.parent
+    }
+
+    ; the form at the top a token stands in, -1: it stands at the top itself
+    function top_of(f: ref[FileInfo], tok: int) returns int
+    {
+        var p f.toks[tok as size_t].parent
+        var last 0 - 1
+        while p >= 0
+        {
+            last := p
+            p := f.toks[p as size_t].parent
+        }
+        last
+    }
+
+    function form_stop(f: ref[FileInfo], open: int) returns int
+    {
+        let m f.toks[open as size_t].mate
+        if m < 0
+            return f.source.get_length() as int
+        f.toks[m as size_t].stop
+    }
+
+    ; ---- problems ---------------------------------------------------------
+
+    procedure problem(mutable w: ref[JsonWriter], f: ref[FileInfo], start: int, stop: int, severity: int, code: Slice[u8], message: Slice[u8])
+    {
+        w.begin_object()
+        w.key("range")
+        answers.range(w, f, start, stop)
+        w.key("severity")
+        w.integer(severity as i64)
+        w.key("code")
+        w.text(code)
+        w.key("source")
+        w.text("dsssl")
+        w.key("message")
+        w.text(message)
+        if tx.same(code, "unused") or tx.same(code, "overridden")
+        {
+            w.key("tags")
+            w.begin_array()
+            w.integer(1)
+            w.end_array()
+        }
+        w.end_object()
+    }
+
+    ; the severity of something the engine says of a rule when it loads the
+    ; stylesheet, and of a definition only when it comes to use it
+    function weight(in_rule: bool) returns int
+    {
+        if in_rule
+            return 1
+        2
+    }
+
+    ; All problems of a file as the items of an array. Answers how many of
+    ; them are errors.
+    procedure problems(ws: ref[Workspace], sheet: ref[Sheet], file: int, mutable w: ref[JsonWriter]) returns int
+    {
+        let f ws.file(file)
+        let t f.source.as_slice()
+        let knowledge ws.knowledge
+        let alone ws.alone(sheet, file)
+        var errors 0
+
+        var i: size_t 0
+        while i < f.flaws.get_length()
+        {
+            let flaw f.flaws[i]
+            errors := errors + 1
+            if flaw.code = F_UNCLOSED
+                answers.problem(w, f, flaw.start, flaw.stop, 1, "unclosed", "this parenthesis is never closed")
+            else if flaw.code = F_STRAY_CLOSE
+                answers.problem(w, f, flaw.start, flaw.stop, 1, "stray-close", "nothing is open that this parenthesis could close")
+            else if flaw.code = F_STRING_OPEN
+                answers.problem(w, f, flaw.start, flaw.stop, 1, "string-open", "this string never ends")
+            else if flaw.code = F_BAD_TOKEN
+                answers.problem(w, f, flaw.start, flaw.stop, 1, "bad-token", "this is no token of the expression language")
+            else
+                answers.problem(w, f, flaw.start, flaw.stop, 1, "markup-open", "this markup never ends")
+            i := i + 1
+        }
+
+        var x: size_t 0
+        while x < sheet.missing.get_length()
+        {
+            let miss sheet.missing[x]
+            if miss.file = file
+            {
+                errors := errors + 1
+                if miss.code = X_ENTITY
+                    answers.problem(w, f, miss.start, miss.stop, 1, "undeclared-entity", "no entity of this name is declared")
+                else if miss.code = X_FILE
+                    answers.problem(w, f, miss.start, miss.stop, 1, "missing-file", "the file this entity names is not there")
+                else
+                    answers.problem(w, f, miss.start, miss.stop, 1, "unknown-use", "no specification of this document has this identifier")
+            }
+            x := x + 1
+        }
+
+        var u: size_t 0
+        while u < f.uses.get_length()
+        {
+            let one f.uses[u]
+            let k f.toks[one.tok as size_t]
+            let nm answers.name(f, one.tok)
+            if one.role = U_FREE
+            {
+                let s ws.symbol(sheet, nm, KINDS_VALUE)
+                var required 0 - 1
+                var optional 0
+                var open_ended false
+                var known true
+                if s >= 0
+                {
+                    let sym sheet.symbols[s as size_t]
+                    let def ws.file(sym.file).defs[sym.def as size_t]
+                    if def.kind = D_PROCEDURE
+                    {
+                        required := def.required
+                        optional := def.optional
+                        open_ended := def.rest or def.keys
+                    }
+                }
+                else
+                {
+                    let e knowledge.find(nm)
+                    if (e >= 0) and ((knowledge.known[e as size_t].what & K_PROCEDURE) <> 0)
+                    {
+                        let entry knowledge.known[e as size_t]
+                        required := entry.required
+                        optional := entry.optional
+                        open_ended := entry.rest
+                    }
+                    else
+                        known := false
+                }
+                if (known = false) and (alone = false)
+                {
+                    var sb StringBuilder()
+                    sb.append "\""
+                    sb.append nm
+                    sb.append "\" is not defined: no file of this specification defines it, and the engine has no procedure of this name"
+                    let text sb.to_string()
+                    let sev answers.weight(one.in_rule)
+                    if sev = 1
+                        errors := errors + 1
+                    answers.problem(w, f, k.start, k.stop, sev, "unknown-name", text.as_slice())
+                }
+                if (one.count >= 0) and (required >= 0)
+                {
+                    let given one.count + one.aux
+                    var wrong false
+                    var sb StringBuilder()
+                    sb.append "\""
+                    sb.append nm
+                    sb.append "\" takes "
+                    if given < required
+                    {
+                        wrong := true
+                        if open_ended or (optional > 0)
+                            sb.append "at least "
+                        sb.append required
+                        if required = 1
+                            sb.append " argument, here are "
+                        else
+                            sb.append " arguments, here are "
+                        sb.append given
+                    }
+                    else if (open_ended = false) and (given > (required + optional))
+                    {
+                        wrong := true
+                        if optional > 0
+                            sb.append "at most "
+                        sb.append(required + optional)
+                        if (required + optional) = 1
+                            sb.append " argument, here are "
+                        else
+                            sb.append " arguments, here are "
+                        sb.append given
+                    }
+                    if wrong
+                    {
+                        let text sb.to_string()
+                        let sev answers.weight(one.in_rule)
+                        if sev = 1
+                            errors := errors + 1
+                        answers.problem(w, f, k.start, k.stop, sev, "arguments", text.as_slice())
+                    }
+                }
+            }
+            else if one.role = U_CLASS
+            {
+                if one.aux = 0
+                {
+                    let e knowledge.find(nm)
+                    var is_class (e >= 0) and ((knowledge.known[e as size_t].what & K_CLASS) <> 0)
+                    if is_class = false
+                        is_class := ws.symbol(sheet, nm, KINDS_CLASS) >= 0
+                    if (is_class = false) and (alone = false)
+                    {
+                        var sb StringBuilder()
+                        sb.append "\""
+                        sb.append nm
+                        sb.append "\" is not the name of a flow object class"
+                        let text sb.to_string()
+                        let sev answers.weight(one.in_rule)
+                        if sev = 1
+                            errors := errors + 1
+                        answers.problem(w, f, k.start, k.stop, sev, "unknown-class", text.as_slice())
+                    }
+                    if (e >= 0) and ((knowledge.known[e as size_t].what & K_ATOMIC) <> 0)
+                    {
+                        ; a class without content: what is no keyword with
+                        ; its value is content
+                        let content answers.content_of(f, one.tok)
+                        if content >= 0
+                        {
+                            var sb StringBuilder()
+                            sb.append "the flow object class \""
+                            sb.append nm
+                            sb.append "\" takes no content"
+                            let text sb.to_string()
+                            let sev answers.weight(one.in_rule)
+                            if sev = 1
+                                errors := errors + 1
+                            answers.problem(w, f, f.toks[content as size_t].start, f.toks[(answers.datum_stop(f, content) - 1) as size_t].stop, sev, "atomic-content", text.as_slice())
+                        }
+                    }
+                }
+            }
+            else if one.role = U_KEY
+                errors := errors + answers.keyword_problem(ws, sheet, f, one, alone, w)
+            else if one.role = U_ARGUMENT
+            {
+                ; a keyword argument of a procedure of the stylesheet
+                let head one.aux
+                let hu f.use_at[head as size_t]
+                if (hu >= 0) and (alone = false)
+                {
+                    if f.uses[hu as size_t].role = U_FREE
+                    {
+                        let s ws.symbol(sheet, answers.name(f, head), KINDS_VALUE)
+                        if s >= 0
+                        {
+                            let sym sheet.symbols[s as size_t]
+                            let g ws.file(sym.file)
+                            let def g.defs[sym.def as size_t]
+                            if (def.kind = D_PROCEDURE) and def.keys
+                            {
+                                if answers.has_key(g, def, tx.part(f.source.as_slice(), k.start, k.stop - 1)) = false
+                                {
+                                    var sb StringBuilder()
+                                    sb.append "\""
+                                    sb.append(answers.name(f, head))
+                                    sb.append "\" has no keyword argument \""
+                                    sb.append(tx.part(f.source.as_slice(), k.start, k.stop - 1))
+                                    sb.append "\""
+                                    let text sb.to_string()
+                                    let sev answers.weight(one.in_rule)
+                                    if sev = 1
+                                        errors := errors + 1
+                                    answers.problem(w, f, k.start, k.stop, sev, "no-keyword", text.as_slice())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else if one.role = U_MODE
+            {
+                if (one.aux = 0) and (alone = false) and (ws.symbol(sheet, nm, KINDS_MODE) < 0)
+                {
+                    var sb StringBuilder()
+                    sb.append "mode \""
+                    sb.append nm
+                    sb.append "\" is not defined"
+                    let text sb.to_string()
+                    let sev answers.weight(one.in_rule)
+                    if sev = 1
+                        errors := errors + 1
+                    answers.problem(w, f, k.start, k.stop, sev, "unknown-mode", text.as_slice())
+                }
+            }
+            else if one.role = U_INNER_DEFINE
+            {
+                errors := errors + 1
+                answers.problem(w, f, f.toks[one.aux as size_t].start, answers.form_stop(f, one.aux), 1, "inner-define", "a definition inside a body: the engine reads definitions only at the top of a specification -- bind the name with let or letrec")
+            }
+            else if one.role = U_NO_TOP_FORM
+            {
+                let head f.toks[(one.tok + 1) as size_t]
+                errors := errors + 1
+                answers.problem(w, f, head.start, head.stop, 1, "unknown-form", "the engine knows no form of this name at the top of a specification")
+            }
+            else if one.role = U_FORM
+            {
+                if tx.same(nm, "begin") or tx.same(nm, "set!") or tx.same(nm, "or-element") or tx.same(nm, "declare-class-attribute") or tx.same(nm, "declare-id-attribute") or tx.same(nm, "declare-flow-object-macro")
+                    answers.problem(w, f, k.start, k.stop, 2, "option-2", "the engine knows this form only when it is started with the option -2")
+            }
+            else if one.role = U_GI
+            {
+                if (ws.elements.get_length() > 0) and (answers.listed_any_case(ws.elements, nm) = false)
+                {
+                    var sb StringBuilder()
+                    sb.append "the document type of the configured document has no element \""
+                    sb.append nm
+                    sb.append "\""
+                    let text sb.to_string()
+                    answers.problem(w, f, k.start, k.stop, 2, "unknown-element", text.as_slice())
+                }
+            }
+            u := u + 1
+        }
+
+        ; what the file defines: twice, overridden, never used
+        var d: size_t 0
+        while d < f.defs.get_length()
+        {
+            let def f.defs[d]
+            let part ws.part_of(sheet, file, def.form)
+            if (def.name >= 0) and ((def.kind = D_VARIABLE) or (def.kind = D_PROCEDURE) or (def.kind = D_LANGUAGE) or (def.kind = D_MODEL))
+            {
+                let nm answers.name(f, def.name)
+                let k f.toks[def.name as size_t]
+                let s ws.symbol(sheet, nm, KINDS_VALUE)
+                if s >= 0
+                {
+                    let sym sheet.symbols[s as size_t]
+                    if (sym.file <> file) or (sym.def <> (d as int))
+                    {
+                        if sym.part = part
+                        {
+                            errors := errors + 1
+                            var sb StringBuilder()
+                            sb.append "\""
+                            sb.append nm
+                            sb.append "\" is already defined in this specification"
+                            let text sb.to_string()
+                            let first ws.file(sym.file)
+                            let first_def first.defs[sym.def as size_t]
+                            let fk first.toks[first_def.name as size_t]
+                            w.begin_object()
+                            w.key("range")
+                            answers.range(w, f, k.start, k.stop)
+                            w.key("severity")
+                            w.integer(1)
+                            w.key("code")
+                            w.text("defined-twice")
+                            w.key("source")
+                            w.text("dsssl")
+                            w.key("message")
+                            w.text(text.as_slice())
+                            w.key("relatedInformation")
+                            w.begin_array()
+                            w.begin_object()
+                            w.key("location")
+                            answers.location(w, first, fk.start, fk.stop)
+                            w.key("message")
+                            w.text("the first definition, which the engine takes")
+                            w.end_object()
+                            w.end_array()
+                            w.end_object()
+                        }
+                        else
+                            answers.problem(w, f, k.start, k.stop, 4, "overridden", "a specification that uses this one defines the name itself, and the engine takes that definition")
+                    }
+                    else if (part = 0) and (alone = false) and ((def.kind = D_VARIABLE) or (def.kind = D_PROCEDURE)) and (sheet.wanted.first(tx.hash(nm)) < 0)
+                        answers.problem(w, f, k.start, k.stop, 4, "unused", "nothing in this specification uses this definition")
+                }
+            }
+            else if (def.name >= 0) and (def.kind = D_ELEMENT)
+            {
+                if answers.same_rule_before(ws, sheet, file, d as int, part)
+                    answers.problem(w, f, f.toks[def.form as size_t].start, f.toks[def.name as size_t].stop, 2, "same-pattern", "an earlier rule of this mode has the same pattern: a node that matches both stops the engine")
+            }
+            d := d + 1
+        }
+
+        ; what the engine said at its last run
+        var g: size_t 0
+        while g < ws.findings.get_length()
+        {
+            let finding ws.findings[g]
+            if tx.same(finding.path.as_slice(), f.path.as_slice())
+            {
+                let at tx.offset_of(t, f.lines, finding.line - 1, finding.column)
+                var stop at
+                while (stop < (t.length as int)) and (tx.is_delimiter(t[stop as size_t] as int) = false)
+                    stop := stop + 1
+                if stop = at
+                    stop := at + 1
+                w.begin_object()
+                w.key("range")
+                answers.range(w, f, at, stop)
+                w.key("severity")
+                w.integer(finding.severity as i64)
+                w.key("source")
+                w.text("dazzle")
+                w.key("message")
+                w.text(finding.message.as_slice())
+                w.end_object()
+            }
+            g := g + 1
+        }
+        errors
+    }
+
+    ; the token behind the datum that begins at a token
+    function datum_stop(f: ref[FileInfo], at: int) returns int
+    {
+        let n f.toks.get_length() as int
+        var j at
+        while j < n
+        {
+            let kind f.toks[j as size_t].kind
+            if (kind <> T_QUOTE) and (kind <> T_QUASI) and (kind <> T_UNQUOTE)
+                break
+            j := j + 1
+        }
+        if j >= n
+            return n
+        if f.toks[j as size_t].kind = T_OPEN
+        {
+            let mate f.toks[j as size_t].mate
+            if mate < 0
+                return n
+            return mate + 1
+        }
+        j + 1
+    }
+
+    ; the first content of the make whose class stands at a token: what is
+    ; neither a keyword with its value nor markup. -1: it has none
+    function content_of(f: ref[FileInfo], class: int) returns int
+    {
+        let open f.toks[class as size_t].parent
+        if open < 0
+            return 0 - 1
+        let mate f.toks[open as size_t].mate
+        if mate < 0
+            return 0 - 1
+        var i class + 1
+        while i < mate
+        {
+            let kind f.toks[i as size_t].kind
+            if kind = T_KEYWORD
+                i := answers.datum_stop(f, i + 1)
+            else if (kind = T_ENTITY) or (kind = T_MARKUP)
+                i := i + 1
+            else
+                return i
+        }
+        0 - 1
+    }
+
+    ; whether a procedure of the stylesheet has a keyword argument of a name
+    function has_key(g: ref[FileInfo], def: Def, name: Slice[u8]) returns bool
+    {
+        ; (define (name formals...) ...): the formals behind #!key
+        let list g.toks[def.name as size_t].parent
+        if list < 0
+            return true
+        let mate g.toks[list as size_t].mate
+        if mate < 0
+            return true
+        var i def.name + 1
+        var keys false
+        while i < mate
+        {
+            let k g.toks[i as size_t]
+            if k.kind = T_HASH
+            {
+                keys := tx.same(tx.part(g.source.as_slice(), k.start, k.stop), "#!key")
+                i := i + 1
+            }
+            else if k.kind = T_OPEN
+            {
+                if keys and ((i + 1) < mate)
+                {
+                    if tx.same(answers.name(g, i + 1), name)
+                        return true
+                }
+                i := answers.datum_stop(g, i)
+            }
+            else
+            {
+                if keys and (k.kind = T_NAME)
+                {
+                    if tx.same(answers.name(g, i), name)
+                        return true
+                }
+                i := i + 1
+            }
+        }
+        false
+    }
+
+    function listed(list: ref[Array[String]], name: Slice[u8]) returns bool
+    {
+        var i: size_t 0
+        while i < list.get_length()
+        {
+            if tx.same(list[i].as_slice(), name)
+                return true
+            i := i + 1
+        }
+        false
+    }
+
+    function listed_any_case(list: ref[Array[String]], name: Slice[u8]) returns bool
+    {
+        var i: size_t 0
+        while i < list.get_length()
+        {
+            let other list[i].as_slice()
+            if (other.length = name.length) and answers.contains_any_case(other, name)
+                return true
+            i := i + 1
+        }
+        false
+    }
+
+    ; the text of the pattern of an element rule
+    function pattern(f: ref[FileInfo], def: Def) returns Slice[u8]
+    {
+        let p def.form + 2
+        if p >= (f.toks.get_length() as int)
+            return tx.part(f.source.as_slice(), 0, 0)
+        let k f.toks[p as size_t]
+        if k.kind = T_OPEN
+            return tx.part(f.source.as_slice(), k.start, answers.form_stop(f, p))
+        tx.part(f.source.as_slice(), k.start, k.stop)
+    }
+
+    function mode_name(f: ref[FileInfo], def: Def) returns Slice[u8]
+    {
+        if def.mode < 0
+            return tx.part(f.source.as_slice(), 0, 0)
+        answers.name(f, def.mode)
+    }
+
+    ; is there a rule with the same pattern in the same mode and document
+    ; before this one
+    function same_rule_before(ws: ref[Workspace], sheet: ref[Sheet], file: int, d: int, part: int) returns bool
+    {
+        let f ws.file(file)
+        let def f.defs[d as size_t]
+        let nm answers.name(f, def.name)
+        let h tx.hash(nm)
+        var slot sheet.index.first(h)
+        while slot >= 0
+        {
+            let v sheet.index.value(slot)
+            let sym sheet.symbols[v as size_t]
+            if sym.part = part
+            {
+                let g ws.file(sym.file)
+                let other g.defs[sym.def as size_t]
+                if (other.kind = D_ELEMENT) and ((sym.file <> file) or (sym.def < d)) and ((sym.file = file) or (sym.file < file))
+                {
+                    if tx.same(answers.pattern(g, other), answers.pattern(f, def)) and tx.same(answers.mode_name(g, other), answers.mode_name(f, def))
+                        return true
+                }
+            }
+            slot := sheet.index.next(h, slot)
+        }
+        false
+    }
+
+    ; a keyword of make or of style: is it one, and is its value one
+    procedure keyword_problem(ws: ref[Workspace], sheet: ref[Sheet], f: ref[FileInfo], one: Use, alone: bool, mutable w: ref[JsonWriter]) returns int
+    {
+        let knowledge ws.knowledge
+        let k f.toks[one.tok as size_t]
+        let nm answers.name(f, one.tok)
+        if tx.same(nm, "use")
+            return 0
+        let e knowledge.find(nm)
+        var inherited false
+        var ignored false
+        var kind 0 - 1
+        if e >= 0
+        {
+            let entry knowledge.known[e as size_t]
+            inherited := (entry.what & K_INHERITED) <> 0
+            ignored := (entry.what & K_IGNORED) <> 0
+            kind := entry.kind
+        }
+        let declared ws.symbol(sheet, nm, KINDS_CHARACTERISTIC) >= 0
+        var fine inherited or declared
+        var own false
+        var class_known false
+        var class_text tx.part(f.source.as_slice(), 0, 0)
+        if one.aux >= 0
+        {
+            if tx.same(nm, "label") or tx.same(nm, "content-map")
+                return 0
+            class_text := answers.name(f, one.aux)
+            let c knowledge.find(class_text)
+            if (c >= 0) and ((knowledge.known[c as size_t].what & K_CLASS) <> 0)
+            {
+                class_known := true
+                if (e >= 0) and knowledge.class_takes(c, e)
+                    own := true
+            }
+            if own
+                fine := true
+            if class_known = false
+                fine := true
+        }
+        var errors 0
+        if fine = false
+        {
+            if alone
+                return 0
+            var sb StringBuilder()
+            sb.append "\""
+            sb.append nm
+            if one.aux >= 0
+            {
+                sb.append ":\" is no characteristic of the flow object class \""
+                sb.append class_text
+                sb.append "\""
+            }
+            else
+                sb.append ":\" is no inherited characteristic"
+            let text sb.to_string()
+            let sev answers.weight(one.in_rule)
+            if sev = 1
+                errors := errors + 1
+            answers.problem(w, f, k.start, k.stop, sev, "no-characteristic", text.as_slice())
+            return errors
+        }
+        if ignored and (own = false)
+            answers.problem(w, f, k.start, k.stop, 4, "ignored", "the engine takes this characteristic and makes nothing of it")
+        ; a symbol written as its value: the engine knows the symbols a
+        ; characteristic can have
+        if (kind = 3) and (((one.tok + 2) as size_t) < f.toks.get_length())
+        {
+            let q f.toks[(one.tok + 1) as size_t]
+            let v f.toks[(one.tok + 2) as size_t]
+            if (q.kind = T_QUOTE) and (v.kind = T_NAME)
+            {
+                let value tx.part(f.source.as_slice(), v.start, v.stop)
+                if answers.listed(knowledge.symbols, value) = false
+                {
+                    var sb StringBuilder()
+                    sb.append "'"
+                    sb.append value
+                    sb.append " is no value of a characteristic: the engine does not know this symbol"
+                    let text sb.to_string()
+                    let sev answers.weight(one.in_rule)
+                    if sev = 1
+                        errors := errors + 1
+                    answers.problem(w, f, v.start, v.stop, sev, "no-value", text.as_slice())
+                }
+            }
+        }
+        errors
+    }
+
+    ; ---- where a name is defined and used ----------------------------------
+
+    ; which names are the same thing: 1 a value of the specification, 2 a
+    ; mode, 3 a class, 4 a characteristic, 5 an element, 6 a name bound in an
+    ; expression, 0: none of them
+    function family(role: int) returns int
+    {
+        if (role = U_FREE) or (role = U_DEFINED)
+            return 1
+        if role = U_MODE
+            return 2
+        if role = U_CLASS
+            return 3
+        if (role = U_KEY) or (role = U_CHARACTERISTIC)
+            return 4
+        if role = U_GI
+            return 5
+        if (role = U_LOCAL) or (role = U_BINDER)
+            return 6
+        0
+    }
+
+    function kinds_of_family(fam: int) returns int
+    {
+        if fam = 1
+            return KINDS_VALUE
+        if fam = 2
+            return KINDS_MODE
+        if fam = 3
+            return KINDS_CLASS
+        if fam = 4
+            return KINDS_CHARACTERISTIC
+        if fam = 5
+            return KINDS_ELEMENT
+        0
+    }
+
+    ; the use at an offset, -1: no name is there
+    function use_at(f: ref[FileInfo], offset: int) returns int
+    {
+        let tok answers.token_at(f, offset)
+        if tok < 0
+            return 0 - 1
+        f.use_at[tok as size_t]
+    }
+
+    ; Where the name at an offset is defined: locations, as the items of an
+    ; array.
+    procedure definitions(ws: ref[Workspace], sheet: ref[Sheet], file: int, offset: int, mutable w: ref[JsonWriter])
+    {
+        let f ws.file(file)
+        let tok answers.token_at(f, offset)
+        if tok < 0
+            return
+        let k f.toks[tok as size_t]
+        if k.kind = T_ENTITY
+        {
+            answers.entity_target(ws, sheet, f, tok, w)
+            return
+        }
+        let u f.use_at[tok as size_t]
+        if u < 0
+            return
+        let one f.uses[u as size_t]
+        let fam answers.family(one.role)
+        if fam = 6
+        {
+            let b f.toks[one.aux as size_t]
+            answers.location(w, f, b.start, b.stop)
+            return
+        }
+        if fam = 0
+            return
+        let nm answers.name(f, tok)
+        if fam = 5
+        {
+            answers.rules_of(ws, sheet, nm, w)
+            return
+        }
+        let s ws.symbol(sheet, nm, answers.kinds_of_family(fam))
+        if s < 0
+            return
+        let sym sheet.symbols[s as size_t]
+        let g ws.file(sym.file)
+        let def g.defs[sym.def as size_t]
+        let dk g.toks[def.name as size_t]
+        answers.location(w, g, dk.start, dk.stop)
+    }
+
+    ; the file an entity reference takes in
+    procedure entity_target(ws: ref[Workspace], sheet: ref[Sheet], f: ref[FileInfo], tok: int, mutable w: ref[JsonWriter])
+    {
+        let k f.toks[tok as size_t]
+        let nm tx.part(f.source.as_slice(), k.start + 1, k.stop - 1)
+        var m: size_t 0
+        while m < sheet.members.get_length()
+        {
+            let g ws.file(sheet.members[m].file)
+            var e: size_t 0
+            while e < g.entities.get_length()
+            {
+                let d g.entities[e]
+                if (d.is_parameter = false) and tx.same(tx.part(g.source.as_slice(), d.name_start, d.name_stop), nm)
+                {
+                    answers.location(w, g, d.name_start, d.name_stop)
+                    return
+                }
+                e := e + 1
+            }
+            m := m + 1
+        }
+    }
+
+    ; every rule for an element, in every mode
+    procedure rules_of(ws: ref[Workspace], sheet: ref[Sheet], nm: Slice[u8], mutable w: ref[JsonWriter])
+    {
+        let h tx.hash(nm)
+        var slot sheet.index.first(h)
+        while slot >= 0
+        {
+            let v sheet.index.value(slot)
+            let sym sheet.symbols[v as size_t]
+            let g ws.file(sym.file)
+            let def g.defs[sym.def as size_t]
+            if (def.kind = D_ELEMENT) and tx.same(answers.name(g, def.name), nm)
+                answers.location(w, g, g.toks[def.form as size_t].start, g.toks[def.name as size_t].stop)
+            slot := sheet.index.next(h, slot)
+        }
+    }
+
+    ; Every place the name at an offset stands at. `how`: 0 locations of the
+    ; whole specification, 1 highlights of this file, 2 the edits of a rename
+    ; to `fresh` grouped by file (the members of an object). Answers the
+    ; number of places.
+    procedure occurrences(ws: ref[Workspace], sheet: ref[Sheet], file: int, offset: int, how: int, declarations: bool, fresh: Slice[u8], mutable w: ref[JsonWriter]) returns int
+    {
+        let f ws.file(file)
+        let u answers.use_at(f, offset)
+        if u < 0
+            return 0
+        let one f.uses[u as size_t]
+        let fam answers.family(one.role)
+        if fam = 0
+            return 0
+        let nm answers.name(f, one.tok)
+        var count 0
+        if fam = 6
+        {
+            if how = 2
+            {
+                w.key(tx.uri_of_path(f.path.as_slice()).as_slice())
+                w.begin_array()
+            }
+            var i: size_t 0
+            while i < f.uses.get_length()
+            {
+                let other f.uses[i]
+                if (answers.family(other.role) = 6) and (other.aux = one.aux)
+                {
+                    if declarations or (other.role <> U_BINDER) or (how <> 0)
+                    {
+                        answers.place(w, f, other.tok, how, fresh, other.role = U_BINDER)
+                        count := count + 1
+                    }
+                }
+                i := i + 1
+            }
+            if how = 2
+                w.end_array()
+            return count
+        }
+        var m: size_t 0
+        while m < sheet.members.get_length()
+        {
+            let member sheet.members[m].file
+            if (how <> 1) or (member = file)
+            {
+                let g ws.file(member)
+                var opened false
+                var i: size_t 0
+                while i < g.uses.get_length()
+                {
+                    let other g.uses[i]
+                    if answers.family(other.role) = fam
+                    {
+                        if tx.same(answers.name(g, other.tok), nm)
+                        {
+                            let defining (other.role = U_DEFINED) or (other.role = U_CHARACTERISTIC) or (((other.role = U_MODE) or (other.role = U_CLASS)) and (other.aux = 1))
+                            if declarations or (defining = false) or (how <> 0)
+                            {
+                                if (how = 2) and (opened = false)
+                                {
+                                    w.key(tx.uri_of_path(g.path.as_slice()).as_slice())
+                                    w.begin_array()
+                                    opened := true
+                                }
+                                answers.place(w, g, other.tok, how, fresh, defining)
+                                count := count + 1
+                            }
+                        }
+                    }
+                    i := i + 1
+                }
+                if opened
+                    w.end_array()
+            }
+            m := m + 1
+        }
+        count
+    }
+
+    procedure place(mutable w: ref[JsonWriter], f: ref[FileInfo], tok: int, how: int, fresh: Slice[u8], defining: bool)
+    {
+        let k f.toks[tok as size_t]
+        var stop k.stop
+        if k.kind = T_KEYWORD
+            stop := k.stop - 1
+        if how = 0
+            answers.location(w, f, k.start, stop)
+        else if how = 1
+        {
+            w.begin_object()
+            w.key("range")
+            answers.range(w, f, k.start, stop)
+            w.key("kind")
+            if defining
+                w.integer(3)
+            else
+                w.integer(2)
+            w.end_object()
+        }
+        else
+        {
+            w.begin_object()
+            w.key("range")
+            answers.range(w, f, k.start, stop)
+            w.key("newText")
+            w.text(fresh)
+            w.end_object()
+        }
+    }
+
+    ; May the name at an offset be given another? "" if so, else why not.
+    procedure rename_refusal(ws: ref[Workspace], sheet: ref[Sheet], file: int, offset: int, fresh: Slice[u8]) returns String
+    {
+        let f ws.file(file)
+        let u answers.use_at(f, offset)
+        if u < 0
+            return "there is no name here"
+        let one f.uses[u as size_t]
+        let fam answers.family(one.role)
+        let nm answers.name(f, one.tok)
+        if (fam = 0) or (fam = 5)
+            return "this is not a name the stylesheet gives"
+        if fam <> 6
+        {
+            if ws.alone(sheet, file)
+                return "the specification this file belongs to is not known, so not every place of the name is"
+            if ws.symbol(sheet, nm, answers.kinds_of_family(fam)) < 0
+                return "the stylesheet does not define this name: it is the engine's, or it is not defined at all"
+        }
+        if fresh.length = 0
+            return ""
+        var i: size_t 0
+        while i < fresh.length
+        {
+            let c fresh[i] as int
+            if tx.is_delimiter(c) or (c = 0x27) or (c = 0x60) or (c = 0x2C) or (c = 0x23)
+                return "this is no name of the expression language"
+            i := i + 1
+        }
+        if tx.is_digit(fresh[0] as int)
+            return "a name does not begin with a digit"
+        if fam = 6
+        {
+            ; another name bound in the same form, or one it would hide
+            var j: size_t 0
+            while j < f.uses.get_length()
+            {
+                let other f.uses[j]
+                if (answers.family(other.role) = 6) and (other.aux <> one.aux) and tx.same(answers.name(f, other.tok), fresh)
+                {
+                    if answers.top_of(f, other.tok) = answers.top_of(f, one.tok)
+                        return "the form binds this name already"
+                }
+                if (other.role = U_FREE) and tx.same(answers.name(f, other.tok), fresh) and (answers.top_of(f, other.tok) = answers.top_of(f, one.tok))
+                    return "the form uses this name for something of the specification, which the new name would hide"
+                j := j + 1
+            }
+            return ""
+        }
+        if ws.symbol(sheet, fresh, answers.kinds_of_family(fam)) >= 0
+            return "the specification defines this name already"
+        if fam = 1
+        {
+            let e ws.knowledge.find(fresh)
+            if (e >= 0) and ((ws.knowledge.known[e as size_t].what & (K_PROCEDURE | K_FORM)) <> 0)
+                return "the engine has this name already"
+            ; a place where the new name is bound in an expression would lose it
+            var m: size_t 0
+            while m < sheet.members.get_length()
+            {
+                let g ws.file(sheet.members[m].file)
+                var j: size_t 0
+                while j < g.uses.get_length()
+                {
+                    let other g.uses[j]
+                    if (other.role = U_BINDER) and tx.same(answers.name(g, other.tok), fresh)
+                    {
+                        ; does the form that binds it use the old name
+                        let top answers.top_of(g, other.tok)
+                        var q: size_t 0
+                        while q < g.uses.get_length()
+                        {
+                            let third g.uses[q]
+                            if (third.role = U_FREE) and (answers.top_of(g, third.tok) = top) and tx.same(answers.name(g, third.tok), nm)
+                                return "a form that uses this name binds the new one itself"
+                            q := q + 1
+                        }
+                    }
+                    j := j + 1
+                }
+                m := m + 1
+            }
+        }
+        ""
+    }
+
+    ; ---- the outline --------------------------------------------------------
+
+    procedure outline(ws: ref[Workspace], file: int, mutable w: ref[JsonWriter])
+    {
+        let f ws.file(file)
+        var open_mode 0 - 1
+        var d: size_t 0
+        while d < f.defs.get_length()
+        {
+            let def f.defs[d]
+            ; a mode's rules are its children; the mode ends where a
+            ; definition outside its form begins -- or another mode, which
+            ; a parenthesis not yet closed puts inside it
+            if (open_mode >= 0) and ((def.kind = D_MODE) or (f.toks[def.form as size_t].start > answers.form_stop(f, open_mode)))
+            {
+                w.end_array()
+                w.end_object()
+                open_mode := 0 - 1
+            }
+            answers.outline_entry(f, def, w)
+            if def.kind = D_MODE
+            {
+                w.key("children")
+                w.begin_array()
+                open_mode := def.form
+            }
+            else
+                w.end_object()
+            d := d + 1
+        }
+        if open_mode >= 0
+        {
+            w.end_array()
+            w.end_object()
+        }
+    }
+
+    function symbol_kind(kind: int) returns int
+    {
+        if kind = D_PROCEDURE
+            return 12
+        if kind = D_VARIABLE
+            return 13
+        if kind = D_UNIT
+            return 14
+        if kind = D_MODE
+            return 3
+        if kind = D_CLASS
+            return 5
+        if kind = D_CHARACTERISTIC
+            return 7
+        if (kind = D_LANGUAGE) or (kind = D_MODEL)
+            return 19
+        24
+    }
+
+    procedure title(f: ref[FileInfo], def: Def) returns String
+    {
+        var sb StringBuilder()
+        if def.kind = D_ELEMENT
+        {
+            sb.append "element "
+            sb.append(answers.pattern(f, def))
+        }
+        else if def.kind = D_DEFAULT
+            sb.append "default"
+        else if def.kind = D_ROOT
+            sb.append "root"
+        else if def.kind = D_ID
+        {
+            sb.append "id "
+            sb.append(answers.name(f, def.name))
+        }
+        else if def.kind = D_MODE
+        {
+            sb.append "mode "
+            sb.append(answers.name(f, def.name))
+        }
+        else
+            sb.append(answers.name(f, def.name))
+        sb.to_string()
+    }
+
+    ; a symbol of the outline, its object left open
+    procedure outline_entry(f: ref[FileInfo], def: Def, mutable w: ref[JsonWriter])
+    {
+        let start f.toks[def.form as size_t].start
+        let stop answers.form_stop(f, def.form)
+        var sel_start start
+        var sel_stop f.toks[def.form as size_t].stop
+        if def.name >= 0
+        {
+            sel_start := f.toks[def.name as size_t].start
+            sel_stop := f.toks[def.name as size_t].stop
+        }
+        if (sel_start < start) or (sel_stop > stop)
+        {
+            sel_start := start
+            sel_stop := start + 1
+        }
+        let title answers.title(f, def)
+        w.begin_object()
+        w.key("name")
+        w.text(title.as_slice())
+        if (def.mode >= 0) and (def.kind <> D_MODE)
+        {
+            w.key("detail")
+            w.text(answers.name(f, def.mode))
+        }
+        w.key("kind")
+        w.integer(answers.symbol_kind(def.kind) as i64)
+        w.key("range")
+        answers.range(w, f, start, stop)
+        w.key("selectionRange")
+        answers.range(w, f, sel_start, sel_stop)
+    }
+
+    function contains_any_case(hay: Slice[u8], needle: Slice[u8]) returns bool
+    {
+        if needle.length = 0
+            return true
+        if needle.length > hay.length
+            return false
+        var i: size_t 0
+        while (i + needle.length) <= hay.length
+        {
+            var j: size_t 0
+            while (j < needle.length) and (tx.lower(hay[i + j] as int) = tx.lower(needle[j] as int))
+                j := j + 1
+            if j = needle.length
+                return true
+            i := i + 1
+        }
+        false
+    }
+
+    ; the definitions of every specification whose name holds the query
+    procedure workspace_symbols(ws: ref[Workspace], query: Slice[u8], mutable w: ref[JsonWriter])
+    {
+        var count 0
+        var i: size_t 0
+        while (i < ws.files.get_length()) and (count < 400)
+        {
+            let cell: ref[FileInfo]? ws.files[i]
+            if cell <> null
+            {
+                let f cell as ref[FileInfo]
+                var d: size_t 0
+                while (d < f.defs.get_length()) and (count < 400)
+                {
+                    let def f.defs[d]
+                    let title answers.title(f, def)
+                    if answers.contains_any_case(title.as_slice(), query)
+                    {
+                        w.begin_object()
+                        w.key("name")
+                        w.text(title.as_slice())
+                        w.key("kind")
+                        w.integer(answers.symbol_kind(def.kind) as i64)
+                        w.key("location")
+                        var at f.toks[def.form as size_t].start
+                        var stop f.toks[def.form as size_t].stop
+                        if def.name >= 0
+                        {
+                            at := f.toks[def.name as size_t].start
+                            stop := f.toks[def.name as size_t].stop
+                        }
+                        answers.location(w, f, at, stop)
+                        w.end_object()
+                        count := count + 1
+                    }
+                    d := d + 1
+                }
+            }
+            i := i + 1
+        }
+    }
+
+    ; ---- folding, selection, tokens by meaning ------------------------------
+
+    procedure folds(ws: ref[Workspace], file: int, mutable w: ref[JsonWriter])
+    {
+        let f ws.file(file)
+        var i 0
+        let n f.toks.get_length() as int
+        while i < n
+        {
+            let k f.toks[i as size_t]
+            var fold false
+            var stop k.stop
+            if (k.kind = T_OPEN) and (k.mate >= 0)
+            {
+                ; a form at the top, and a form right in one
+                if (k.parent < 0) or (f.toks[k.parent as size_t].parent < 0)
+                {
+                    fold := true
+                    stop := f.toks[k.mate as size_t].stop
+                }
+            }
+            else if (k.kind = T_MARKUP) and (k.aux = M_DOCTYPE)
+                fold := true
+            if fold
+            {
+                let from tx.line_of(f.lines, k.start)
+                let to tx.line_of(f.lines, stop)
+                if to > from
+                {
+                    w.begin_object()
+                    w.key("startLine")
+                    w.integer(from as i64)
+                    w.key("endLine")
+                    w.integer(to as i64)
+                    w.end_object()
+                }
+            }
+            i := i + 1
+        }
+    }
+
+    ; the expressions around an offset, innermost first, each inside the next
+    procedure selection(ws: ref[Workspace], file: int, offset: int, mutable w: ref[JsonWriter])
+    {
+        let f ws.file(file)
+        var depth 0
+        let tok answers.token_at(f, offset)
+        var open answers.enclosing(f, offset)
+        if (tok >= 0) and (f.toks[tok as size_t].kind <> T_OPEN) and (f.toks[tok as size_t].kind <> T_CLOSE)
+        {
+            w.begin_object()
+            w.key("range")
+            answers.range(w, f, f.toks[tok as size_t].start, f.toks[tok as size_t].stop)
+            depth := depth + 1
+        }
+        while open >= 0
+        {
+            if depth > 0
+                w.key("parent")
+            w.begin_object()
+            w.key("range")
+            answers.range(w, f, f.toks[open as size_t].start, answers.form_stop(f, open))
+            depth := depth + 1
+            open := f.toks[open as size_t].parent
+        }
+        if depth = 0
+        {
+            w.begin_object()
+            w.key("range")
+            answers.range(w, f, offset, offset)
+            depth := 1
+        }
+        while depth > 0
+        {
+            w.end_object()
+            depth := depth - 1
+        }
+    }
+
+    ; The names of a file by what they are, five numbers a name as the
+    ; protocol has them. Types: 0 keyword 1 function 2 variable 3 parameter
+    ; 4 class 5 property 6 namespace 7 type 8 macro. Modifiers: 1 declaration,
+    ; 2 defaultLibrary.
+    procedure meanings(ws: ref[Workspace], sheet: ref[Sheet], file: int, mutable w: ref[JsonWriter])
+    {
+        let f ws.file(file)
+        let t f.source.as_slice()
+        let knowledge ws.knowledge
+        var last_line 0
+        var last_column 0
+        var i 0
+        let n f.toks.get_length() as int
+        while i < n
+        {
+            let u f.use_at[i as size_t]
+            if u >= 0
+            {
+                let one f.uses[u as size_t]
+                let k f.toks[i as size_t]
+                var kind 0 - 1
+                var modifiers 0
+                let nm answers.name(f, i)
+                if one.role = U_FORM
+                    kind := 0
+                else if (one.role = U_FREE) or (one.role = U_DEFINED)
+                {
+                    kind := 2
+                    let s ws.symbol(sheet, nm, KINDS_VALUE)
+                    if s >= 0
+                    {
+                        let sym sheet.symbols[s as size_t]
+                        if ws.file(sym.file).defs[sym.def as size_t].kind = D_PROCEDURE
+                            kind := 1
+                    }
+                    else
+                    {
+                        let e knowledge.find(nm)
+                        if (e >= 0) and ((knowledge.known[e as size_t].what & K_PROCEDURE) <> 0)
+                        {
+                            kind := 1
+                            modifiers := 2
+                        }
+                    }
+                    if one.role = U_DEFINED
+                        modifiers := modifiers | 1
+                }
+                else if one.role = U_LOCAL
+                    kind := 3
+                else if one.role = U_BINDER
+                {
+                    kind := 3
+                    modifiers := 1
+                }
+                else if one.role = U_CLASS
+                {
+                    kind := 4
+                    let e knowledge.find(nm)
+                    if (e >= 0) and ((knowledge.known[e as size_t].what & K_CLASS) <> 0)
+                        modifiers := 2
+                    if one.aux = 1
+                        modifiers := 1
+                }
+                else if (one.role = U_KEY) or (one.role = U_CHARACTERISTIC) or (one.role = U_ARGUMENT)
+                    kind := 5
+                else if one.role = U_MODE
+                {
+                    kind := 6
+                    if one.aux = 1
+                        modifiers := 1
+                }
+                else if one.role = U_GI
+                    kind := 7
+                if kind >= 0
+                {
+                    let line tx.line_of(f.lines, k.start)
+                    let column tx.column_of(t, f.lines, k.start)
+                    let length tx.column_of(t, f.lines, k.stop) - column
+                    if line <> last_line
+                    {
+                        w.integer((line - last_line) as i64)
+                        w.integer(column as i64)
+                    }
+                    else
+                    {
+                        w.integer(0)
+                        w.integer((column - last_column) as i64)
+                    }
+                    w.integer(length as i64)
+                    w.integer(kind as i64)
+                    w.integer(modifiers as i64)
+                    last_line := line
+                    last_column := column
+                }
+            }
+            i := i + 1
+        }
+    }
+}

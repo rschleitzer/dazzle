@@ -445,6 +445,105 @@ browser loads no module from a `file:` URL. `web/build.sh onsgmls|dazzle
 out-dir` builds into another directory; the engine needs the 64 MB stack
 here as well (`ulimit -s 65520`).
 
+## In an editor
+
+`dssslls` is a language server for DSSSL stylesheets, a program of this
+repository like the other two, written in Scaly, with an extension for
+Visual Studio Code that starts it ([`editors/vscode`](editors/vscode)). Any
+editor that speaks the Language Server Protocol can start it the same way: it
+reads and writes its standard input and output.
+
+```sh
+scaly build packages/dssslls/$(tools/version.sh dssslls)/programs/dssslls.scaly --release -o dssslls
+```
+
+What it knows of the language it does not carry as a table of its own: the
+engine is linked into it, and when it starts it asks the engine's interpreter
+for its forms, its procedures with the number of their arguments, the flow
+object classes and which characteristic each takes, the inherited
+characteristics with their initial values, the units, the symbols and the
+named characters (`dssslls --knowledge` prints all of it as JSON). A
+procedure added to the engine is known to the server built from the same
+tree. The lines that say in a few words what a name is for are the server's
+own.
+
+A stylesheet is read as the engine reads it -- the SGML around the
+expressions with its declarations of entities, its marked sections and
+comments, several `style-specification`s in one document, the files an entity
+takes in, the specifications of other documents named by `use`, catalogs --
+but tolerantly: a file that is half typed is still read. A file that is only
+a piece of a stylesheet is judged in the specification it belongs to, which
+is looked for among the stylesheets beside and above it, or named in the
+settings.
+
+- **Problems, as one types**: a parenthesis that is never closed, said at the
+  one that opens, and one too many; a string left open; a name nothing
+  defines; too few or too many arguments, for the engine's procedures and for
+  the stylesheet's own; a flow object class the engine has not; a keyword
+  that is no characteristic of the class, and one the engine reads and does
+  nothing with; a symbol the engine does not know as a value; a mode nothing
+  defines; an entity nothing declares, a file that is not there, a `use` that
+  names no specification; a name defined twice in one specification (the
+  engine's error), and one a using specification defines itself (a hint: the
+  engine takes that one); content in a `make` of a class that takes none; a
+  keyword argument a procedure of the stylesheet has not; a definition
+  inside a body; a first word that is no
+  form at the top of a specification; a form only the option `-2` reads; two
+  rules of one pattern; a definition nothing uses (a hint); a rule for an
+  element the document type has not, when a document is configured. What the
+  engine says while it loads a stylesheet is an error; what it would say only
+  when a definition is used is a warning.
+- **The engine's own verdict**: on saving, or by command, the engine is run
+  on the configured document and its messages stand at their places; two
+  more commands write the PDF and the flow object tree beside the main file.
+- **Completion**: after `make` the classes, in a `make` the characteristics
+  of that class and the inherited ones, behind a characteristic its symbols;
+  after `with-mode` the modes; the stylesheet's own definitions from every
+  file of the specification, with the names bound in the expression around;
+  the engine's procedures; the forms where a form can stand, with rules and
+  definitions to fill in; units behind a number, named characters behind
+  `#\`, entities behind `&`; the element and attribute names of the document
+  type.
+- **Hover and the arguments of a call**: how a definition is written, the
+  comment above it and where it stands; for a name of the engine what it is,
+  its arguments, its initial value.
+- **Definitions, references, renaming** across the files of a specification;
+  the rules written for an element; who calls a procedure and whom it calls;
+  a renaming is refused where it would change what a name means -- a name of
+  the engine, one the specification has already, one that an expression
+  using it binds itself.
+- **The outline** of a file and the definitions of all files by name;
+  folding; the expressions around a place, each inside the next; names
+  coloured by what they are.
+- **Indentation** as Lisp is indented, for a file, a range, and the line
+  just begun. Only the white space a line begins with is ever changed, and
+  not that of a line that begins inside a string or inside markup.
+- **Fixes**: define the missing name, remove the definition nothing uses,
+  take away the parenthesis too many, bind an inner definition with `let`.
+
+Not here: the types of values -- that a procedure is given a string where it
+wants a number the engine says when it runs; the qualifiers of a pattern are
+not checked; the symbols
+offered behind a characteristic are the usual ones, a suggestion, for the
+engine takes any symbol it knows there and judges it when it sets; which
+characteristic a backend ignores is known only where the engine itself
+marks it so; the document type is read for its names only, without what a
+marked section leaves out; a renaming does not look into strings.
+
+`tests/lsp/run.sh` speaks the protocol to the server as an editor does:
+what it knows against the engine (every class with every keyword, 2990
+pairs, which class takes content, and every first word of a form at the top
+of a specification), each
+feature on a specification of three files, a hand that types -- characters
+put in and taken out at places drawn by chance, every question asked in
+between, the server still there --, and no error where the engine has
+none -- on the 218 stylesheets of the book's examples, held against what the
+engine said of each, and on the DocBook print stylesheets where they lie
+beside the book (109 files, 1.6 MB: read and judged in 16 ms, and a key in
+the largest file answered with that file's problems in 8 ms, measured on
+an Apple M1 Pro). `tests/lsp/vscode.sh` runs the extension in a
+Visual Studio Code named to it.
+
 ## Test
 
 ```sh

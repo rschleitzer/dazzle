@@ -1,0 +1,1006 @@
+; server.scaly - the messages of the protocol, each answered.
+
+use scaly.os.File
+use scaly.os.Stopwatch
+use json.Value.JsonValue
+use json.Value.JsonParsed
+use json.Writer.JsonWriter
+use dssslls.rpc
+use dssslls.tx
+use dssslls.knowledge.Knowledge
+use dssslls.study.FileInfo
+use dssslls.study.Use
+use dssslls.sheet.Workspace
+use dssslls.sheet.Sheet
+use dssslls.sheet.Member
+use dssslls.sheet.Finding
+use dssslls.answers
+use dssslls.assist
+use dssslls.dtd
+use dssslls.calls
+
+procedure popen(command: pointer[const_char], mode: pointer[const_char]) returns pointer[void] extern
+procedure pclose(stream: pointer[void]) returns i32 extern
+procedure fread(mutable data: pointer[u8], size: c_size, count: c_size, stream: pointer[void]) returns c_size extern
+
+define server
+{
+    procedure run(mutable ws: ref[Workspace])
+    {
+        while server.process_one(ws)
+            0
+    }
+
+    ; One message read and answered. What it needs is on this routine's own
+    ; page and goes with it; what the workspace keeps is on the workspace's.
+    procedure process_one(mutable ws: ref[Workspace]) returns bool
+    {
+        let body rpc.read_message()
+        if body.get_length() = 0
+            return false
+        let msg JsonValue.parse(body.as_slice()).value
+        let method msg.get("method").as_string()
+        let id msg.get("id")
+        let params msg.get("params")
+        let m method.as_slice()
+        if id.is_null()
+        {
+            server.notified(ws, m, params)
+            return tx.same(m, "exit") = false
+        }
+        ; an answer of the editor to something it was asked
+        if m.length = 0
+            return true
+        var w JsonWriter()
+        let wp &w
+        w.begin_object()
+        w.key("jsonrpc")
+        w.text("2.0")
+        w.key("id")
+        w.value(id)
+        let refused server.asked(ws, m, params, wp)
+        if refused.get_length() > 0
+        {
+            ; the answer begun is dropped for an error of the request
+            var e JsonWriter()
+            e.begin_object()
+            e.key("jsonrpc")
+            e.text("2.0")
+            e.key("id")
+            e.value(id)
+            e.key("error")
+            e.begin_object()
+            e.key("code")
+            e.integer(0 - 32803)
+            e.key("message")
+            e.text(refused.as_slice())
+            e.end_object()
+            e.end_object()
+            rpc.write_message(e.bytes())
+        }
+        else
+        {
+            w.end_object()
+            rpc.write_message(w.bytes())
+        }
+        ; a command may have something to say of the files afterwards
+        if tx.same(m, "workspace/executeCommand")
+            server.publish_all(ws)
+        ; the files of a stylesheet nobody has open change on the disk too
+        if tx.same(m, "initialize")
+        {
+            if params.get("capabilities").get("workspace").get("didChangeWatchedFiles").get("dynamicRegistration").as_bool()
+                server.watch()
+        }
+        true
+    }
+
+    ; the editor asked to tell of files that came, changed or went
+    procedure watch()
+    {
+        var w JsonWriter()
+        w.begin_object()
+        w.key("jsonrpc")
+        w.text("2.0")
+        w.key("id")
+        w.text("dssslls-watch")
+        w.key("method")
+        w.text("client/registerCapability")
+        w.key("params")
+        w.begin_object()
+        w.key("registrations")
+        w.begin_array()
+        w.begin_object()
+        w.key("id")
+        w.text("dssslls-watch")
+        w.key("method")
+        w.text("workspace/didChangeWatchedFiles")
+        w.key("registerOptions")
+        w.begin_object()
+        w.key("watchers")
+        w.begin_array()
+        w.begin_object()
+        w.key("globPattern")
+        w.text("**/{*.dsl,*.dsssl,*.ent,*.dtd,catalog}")
+        w.end_object()
+        w.end_array()
+        w.end_object()
+        w.end_object()
+        w.end_array()
+        w.end_object()
+        w.end_object()
+        rpc.write_message(w.bytes())
+    }
+
+    ; ---- the files -----------------------------------------------------------
+
+    ; the file of a uri, read if it was not: -1 where there is none
+    procedure file_of(mutable ws: ref[Workspace], uri: JsonValue) returns int
+    {
+        let u uri.as_string()
+        let path tx.path_of_uri(u.as_slice())
+        ws.load(path.as_slice(), false)
+    }
+
+    procedure document_file(mutable ws: ref[Workspace], params: JsonValue) returns int
+        server.file_of(ws, params.get("textDocument").get("uri"))
+
+    function offset_at(ws: ref[Workspace], file: int, position: JsonValue) returns int
+    {
+        let f ws.file(file)
+        tx.offset_of(f.source.as_slice(), f.lines, position.get("line").as_i64() as int, position.get("character").as_i64() as int)
+    }
+
+    ; the problems of a file, sent
+    procedure publish(mutable ws: ref[Workspace], file: int)
+    {
+        let at ws.sheet_of(file)
+        let sheet ws.fresh(at)
+        let f ws.file(file)
+        var w JsonWriter()
+        w.begin_object()
+        w.key("jsonrpc")
+        w.text("2.0")
+        w.key("method")
+        w.text("textDocument/publishDiagnostics")
+        w.key("params")
+        w.begin_object()
+        w.key("uri")
+        w.text(tx.uri_of_path(f.path.as_slice()).as_slice())
+        if f.version >= 0
+        {
+            w.key("version")
+            w.integer(f.version as i64)
+        }
+        w.key("diagnostics")
+        w.begin_array()
+        let errors answers.problems(ws, sheet, file, &w)
+        w.end_array()
+        w.end_object()
+        w.end_object()
+        rpc.write_message(w.bytes())
+    }
+
+    ; every file the editor holds
+    procedure publish_all(mutable ws: ref[Workspace])
+    {
+        var i 0
+        while i < (ws.files.get_length() as int)
+        {
+            let cell: ref[FileInfo]? ws.files[i as size_t]
+            if cell <> null
+            {
+                if (cell as ref[FileInfo]).held
+                    server.publish(ws, i)
+            }
+            i := i + 1
+        }
+    }
+
+    ; a change of a text: the part of a range replaced, or the whole text
+    procedure changed(text: Slice[u8], lines: ref[Array[int]], change: JsonValue) returns String
+    {
+        let fresh change.get("text").as_string()
+        let range change.get("range")
+        if range.is_null()
+            return fresh
+        let from tx.offset_of(text, lines, range.get("start").get("line").as_i64() as int, range.get("start").get("character").as_i64() as int)
+        let to tx.offset_of(text, lines, range.get("end").get("line").as_i64() as int, range.get("end").get("character").as_i64() as int)
+        var out String(((from as size_t) + fresh.get_length()) + (text.length - (to as size_t)))
+        let buffer out.get_buffer()
+        if from > 0
+            memcpy(buffer as pointer[void], text.data as pointer[void], from as c_size)
+        if fresh.get_length() > 0
+            memcpy((buffer + (from as size_t)) as pointer[void], fresh.get_buffer() as pointer[void], fresh.get_length() as c_size)
+        if (to as size_t) < text.length
+            memcpy((buffer + ((from as size_t) + fresh.get_length())) as pointer[void], (text.data + (to as size_t)) as pointer[void], (text.length - (to as size_t)) as c_size)
+        out
+    }
+
+    procedure notified(mutable ws: ref[Workspace], m: Slice[u8], params: JsonValue)
+    {
+        if tx.same(m, "exit")
+            return
+        if tx.same(m, "textDocument/didOpen")
+        {
+            let doc params.get("textDocument")
+            let uri doc.get("uri").as_string()
+            let path tx.path_of_uri(uri.as_slice())
+            let text doc.get("text").as_string()
+            let file ws.put(path.as_slice(), text.as_slice(), doc.get("version").as_i64() as int, true, false)
+            server.publish_all(ws)
+            return
+        }
+        if tx.same(m, "textDocument/didChange")
+        {
+            let doc params.get("textDocument")
+            let uri doc.get("uri").as_string()
+            let path tx.path_of_uri(uri.as_slice())
+            let changes params.get("contentChanges")
+            let n changes.length()
+            let at ws.find(path.as_slice())
+            if (n = 0) or (at < 0)
+                return
+            var text String(ws.file(at).source.as_slice())
+            var i: size_t 0
+            while i < n
+            {
+                var lines Array[int]()
+                tx.lines_of(text.as_slice(), &lines)
+                let next server.changed(text.as_slice(), &lines, changes.item(i))
+                text := next
+                i := i + 1
+            }
+            let file ws.put(path.as_slice(), text.as_slice(), doc.get("version").as_i64() as int, true, false)
+            server.publish_all(ws)
+            return
+        }
+        if tx.same(m, "textDocument/didClose")
+        {
+            let uri params.get("textDocument").get("uri").as_string()
+            let path tx.path_of_uri(uri.as_slice())
+            ws.release(path.as_slice())
+            ; nothing is said of a file nobody looks at
+            var w JsonWriter()
+            w.begin_object()
+            w.key("jsonrpc")
+            w.text("2.0")
+            w.key("method")
+            w.text("textDocument/publishDiagnostics")
+            w.key("params")
+            w.begin_object()
+            w.key("uri")
+            w.text(uri.as_slice())
+            w.key("diagnostics")
+            w.begin_array()
+            w.end_array()
+            w.end_object()
+            w.end_object()
+            rpc.write_message(w.bytes())
+            return
+        }
+        if tx.same(m, "textDocument/didSave")
+        {
+            if ws.check_on_save and (ws.document.get_length() > 0)
+            {
+                let file server.document_file(ws, params)
+                if file >= 0
+                {
+                    let said server.engine(ws, file, "fot", false)
+                    server.publish_all(ws)
+                }
+            }
+            return
+        }
+        if tx.same(m, "workspace/didChangeWatchedFiles")
+        {
+            let changes params.get("changes")
+            var i: size_t 0
+            while i < changes.length()
+            {
+                let uri changes.item(i).get("uri").as_string()
+                let path tx.path_of_uri(uri.as_slice())
+                let at ws.find(path.as_slice())
+                if at >= 0
+                {
+                    ; what the editor holds is the editor's to tell
+                    if ws.file(at).held = false
+                        ws.release(path.as_slice())
+                }
+                i := i + 1
+            }
+            ; a file that came or went may be one a specification names
+            var s: size_t 0
+            while s < ws.sheets.get_length()
+            {
+                let cell: ref[Sheet]? ws.sheets[s]
+                if cell <> null
+                {
+                    var sheet cell as ref[Sheet]
+                    sheet.structure := 0 - 1
+                }
+                s := s + 1
+            }
+            server.publish_all(ws)
+            return
+        }
+        if tx.same(m, "workspace/didChangeConfiguration")
+        {
+            let settings params.get("settings")
+            if settings.get("dsssl").is_object()
+                server.settings(ws, settings.get("dsssl"))
+            else
+                server.settings(ws, settings)
+            server.publish_all(ws)
+            return
+        }
+    }
+
+    procedure keep(page: ref[Page], value: JsonValue, mutable target: ref[String])
+    {
+        if value.is_text()
+        {
+            let s value.as_string()
+            target := String^page(s.as_slice())
+        }
+    }
+
+    procedure settings(mutable ws: ref[Workspace], o: JsonValue)
+    {
+        if o.is_object() = false
+            return
+        let held ws.page
+        server.keep(held, o.get("engine"), &ws.engine)
+        server.keep(held, o.get("document"), &ws.document)
+        server.keep(held, o.get("declaration"), &ws.declaration)
+        server.keep(held, o.get("stylesheet"), &ws.stylesheet)
+        if o.get("checkOnSave").is_bool()
+            ws.check_on_save := o.get("checkOnSave").as_bool()
+        let catalogs o.get("catalogs")
+        if catalogs.is_array()
+        {
+            let page ws.page
+            ws.catalogs := Array[String]^page()
+            var i: size_t 0
+            while i < catalogs.length()
+            {
+                let c catalogs.item(i).as_string()
+                let full server.absolute(ws, c.as_slice())
+                ws.catalogs.add(String^page(full.as_slice()))
+                i := i + 1
+            }
+        }
+        ; the names of the document type of the document
+        if ws.elements_page <> null
+            ws.page.deallocate_exclusive_page(ws.elements_page as ref[Page])
+        let page ws.page.allocate_exclusive_page()
+        ws.elements_page := page
+        ws.elements := Array[String]^page()
+        ws.attributes := Array[String]^page()
+        if ws.document.get_length() > 0
+        {
+            let document server.absolute(ws, ws.document.as_slice())
+            dtd.read(page, document.as_slice(), ws.elements, ws.attributes)
+        }
+    }
+
+    ; a path of the settings: as it is, or from the folder of the workspace
+    function absolute(ws: ref[Workspace], path: Slice[u8]) returns String
+    {
+        if (path.length > 0) and (path[0] = 0x2F)
+            return String(path)
+        if ws.folder.get_length() = 0
+            return String(path)
+        tx.resolve(ws.folder.as_slice(), path)
+    }
+
+    ; ---- the engine ------------------------------------------------------------
+
+    procedure quoted(mutable sb: ref[StringBuilder], s: Slice[u8])
+    {
+        sb.append "'"
+        var i: size_t 0
+        while i < s.length
+        {
+            if s[i] = 0x27
+                sb.append "'\\''"
+            else
+                sb.append(s[i] as char)
+            i := i + 1
+        }
+        sb.append "'"
+    }
+
+    ; The engine run on the configured document with the specification of a
+    ; file: what it said is kept as findings, and answered as text. `backend`
+    ; is what follows -t; with `keep` the output is written beside the main
+    ; file, else thrown away.
+    procedure engine(mutable ws: ref[Workspace], file: int, backend: Slice[u8], keep: bool) returns String
+    {
+        if ws.document.get_length() = 0
+            return "no document is configured (dsssl.document)"
+        let at ws.sheet_of(file)
+        let sheet ws.fresh(at)
+        let root ws.file(sheet.root)
+        let dir tx.directory_of(root.path.as_slice())
+        let document server.absolute(ws, ws.document.as_slice())
+        var sb StringBuilder()
+        sb.append "cd "
+        server.quoted(&sb, dir)
+        sb.append " && SP_ENCODING=utf-8 "
+        server.quoted(&sb, ws.engine.as_slice())
+        sb.append " -t "
+        sb.append backend
+        sb.append " -o "
+        var out StringBuilder()
+        if keep
+        {
+            out.append(root.path)
+            out.append "."
+            out.append backend
+        }
+        else
+            out.append "/dev/null"
+        let target out.to_string()
+        server.quoted(&sb, target.as_slice())
+        sb.append " -d "
+        server.quoted(&sb, root.path.as_slice())
+        sb.append " "
+        if ws.declaration.get_length() > 0
+        {
+            let declaration server.absolute(ws, ws.declaration.as_slice())
+            server.quoted(&sb, declaration.as_slice())
+            sb.append " "
+        }
+        server.quoted(&sb, document.as_slice())
+        sb.append " 2>&1"
+        let command sb.to_string()
+        let stream popen(command.to_c_string(), "r")
+        if stream = null
+            return "the engine could not be started"
+        var said StringBuilder()
+        var buffer u8[4096]
+        while true
+        {
+            let got fread(&buffer[0], 1, 4096, stream) as size_t
+            if got = 0
+                break
+            var i: size_t 0
+            while i < got
+            {
+                said.append(buffer[i] as char)
+                i := i + 1
+            }
+        }
+        let status pclose(stream)
+        let text said.to_string()
+        ; the findings: program:file:line:column:letter: message
+        if ws.findings_page <> null
+            ws.page.deallocate_exclusive_page(ws.findings_page as ref[Page])
+        let page ws.page.allocate_exclusive_page()
+        ws.findings_page := page
+        ws.findings := Array[Finding]^page()
+        let t text.as_slice()
+        let n t.length as int
+        var line_start 0
+        while line_start < n
+        {
+            var line_stop line_start
+            while (line_stop < n) and (t[line_stop as size_t] <> 0x0A)
+                line_stop := line_stop + 1
+            server.finding(ws, page, t, line_start, line_stop, dir)
+            line_start := line_stop + 1
+        }
+        var result StringBuilder()
+        if keep
+        {
+            result.append "written: "
+            result.append target
+            result.append "\n"
+        }
+        if ws.findings.get_length() = 0
+            result.append "the engine said nothing"
+        else if ws.findings.get_length() = 1
+            result.append "the engine said one thing; it stands at its place"
+        else
+        {
+            result.append "the engine said "
+            result.append(ws.findings.get_length())
+            result.append " things; they stand at their places"
+        }
+        result.to_string()
+    }
+
+    ; one line of the engine: ...:file:line:column:E: message
+    procedure finding(mutable ws: ref[Workspace], page: ref[Page], t: Slice[u8], from: int, to: int, dir: Slice[u8])
+    {
+        ; the first ":digits:digits:" of the line
+        var i from
+        while i < to
+        {
+            if (t[i as size_t] = 0x3A) and tx.is_digit(tx.at(t, i + 1))
+            {
+                var j i + 1
+                var line 0
+                while tx.is_digit(tx.at(t, j))
+                {
+                    line := (line * 10) + (tx.at(t, j) - 0x30)
+                    j := j + 1
+                }
+                if (tx.at(t, j) = 0x3A) and tx.is_digit(tx.at(t, j + 1))
+                {
+                    var k j + 1
+                    var column 0
+                    while tx.is_digit(tx.at(t, k))
+                    {
+                        column := (column * 10) + (tx.at(t, k) - 0x30)
+                        k := k + 1
+                    }
+                    if tx.at(t, k) = 0x3A
+                    {
+                        ; the file: what stands between the colon before and here
+                        var s i - 1
+                        while (s > from) and (t[s as size_t] <> 0x3A)
+                            s := s - 1
+                        if t[s as size_t] = 0x3A
+                            s := s + 1
+                        var severity 3
+                        var message k + 1
+                        if tx.is_letter(tx.at(t, k + 1)) and (tx.at(t, k + 2) = 0x3A)
+                        {
+                            if tx.at(t, k + 1) = 0x45
+                                severity := 1
+                            else if tx.at(t, k + 1) = 0x57
+                                severity := 2
+                            message := k + 3
+                        }
+                        while tx.at(t, message) = 0x20
+                            message := message + 1
+                        let path tx.resolve(dir, tx.part(t, s, i))
+                        ws.findings.add(Finding(String^page(path.as_slice()), line, column, severity, String^page(tx.part(t, message, to))))
+                        return
+                    }
+                }
+            }
+            i := i + 1
+        }
+    }
+
+    ; ---- the requests ------------------------------------------------------------
+
+    ; A request answered into `w`, whose object is open behind its id: the
+    ; routine writes the key "result" and its value. Answers "" or, for a
+    ; request refused, the reason.
+    procedure asked(mutable ws: ref[Workspace], m: Slice[u8], params: JsonValue, mutable w: ref[JsonWriter]) returns String
+    {
+        if tx.same(m, "initialize")
+        {
+            let root params.get("rootUri")
+            let page ws.page
+            if root.is_text()
+            {
+                let folder tx.path_of_uri(root.as_string().as_slice())
+                ws.folder := String^page(folder.as_slice())
+            }
+            else if params.get("rootPath").is_text()
+                ws.folder := String^page(params.get("rootPath").as_string().as_slice())
+            server.settings(ws, params.get("initializationOptions"))
+            w.key("result")
+            server.capabilities(w)
+            return ""
+        }
+        if tx.same(m, "shutdown")
+        {
+            w.key("result")
+            w.null_value()
+            return ""
+        }
+        if tx.same(m, "workspace/symbol")
+        {
+            w.key("result")
+            w.begin_array()
+            answers.workspace_symbols(ws, params.get("query").as_string().as_slice(), w)
+            w.end_array()
+            return ""
+        }
+        if tx.same(m, "workspace/executeCommand")
+            return server.command(ws, params, w)
+        if tx.same(m, "callHierarchy/incomingCalls") or tx.same(m, "callHierarchy/outgoingCalls")
+        {
+            w.key("result")
+            w.begin_array()
+            let item params.get("item")
+            let file server.file_of(ws, item.get("uri"))
+            if file >= 0
+            {
+                let at ws.sheet_of(file)
+                let sheet ws.fresh(at)
+                let offset server.offset_at(ws, file, item.get("selectionRange").get("start"))
+                if tx.same(m, "callHierarchy/incomingCalls")
+                    calls.incoming(ws, sheet, file, offset, w)
+                else
+                    calls.outgoing(ws, sheet, file, offset, w)
+            }
+            w.end_array()
+            return ""
+        }
+        if tx.begins(m, 0, "textDocument/") = false
+        {
+            w.key("result")
+            w.null_value()
+            return ""
+        }
+        let file server.document_file(ws, params)
+        if file < 0
+        {
+            w.key("result")
+            w.null_value()
+            return ""
+        }
+        let at ws.sheet_of(file)
+        let sheet ws.fresh(at)
+        var offset 0
+        if params.get("position").is_object()
+            offset := server.offset_at(ws, file, params.get("position"))
+        w.key("result")
+        if tx.same(m, "textDocument/completion")
+        {
+            w.begin_object()
+            assist.completion(ws, sheet, file, offset, w)
+            w.end_object()
+        }
+        else if tx.same(m, "textDocument/hover")
+        {
+            var h JsonWriter()
+            if assist.hover(ws, sheet, file, offset, &h)
+                w.raw(h.bytes())
+            else
+                w.null_value()
+        }
+        else if tx.same(m, "textDocument/signatureHelp")
+        {
+            var h JsonWriter()
+            if assist.signature(ws, sheet, file, offset, &h)
+                w.raw(h.bytes())
+            else
+                w.null_value()
+        }
+        else if tx.same(m, "textDocument/definition") or tx.same(m, "textDocument/declaration")
+        {
+            w.begin_array()
+            answers.definitions(ws, sheet, file, offset, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/implementation")
+        {
+            ; the rules that can be for the element named here
+            w.begin_array()
+            let f ws.file(file)
+            let tok answers.token_at(f, offset)
+            if tok >= 0
+            {
+                let k f.toks[tok as size_t]
+                if k.kind = T_STRING
+                    answers.rules_of(ws, sheet, tx.part(f.source.as_slice(), k.start + 1, k.stop - 1), w)
+                else if k.kind = T_NAME
+                    answers.rules_of(ws, sheet, answers.name(f, tok), w)
+            }
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/references")
+        {
+            w.begin_array()
+            let count answers.occurrences(ws, sheet, file, offset, 0, params.get("context").get("includeDeclaration").as_bool(), "", w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/documentHighlight")
+        {
+            w.begin_array()
+            let count answers.occurrences(ws, sheet, file, offset, 1, true, "", w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/prepareRename")
+        {
+            let refusal answers.rename_refusal(ws, sheet, file, offset, "")
+            if refusal.get_length() > 0
+            {
+                w.null_value()
+                return refusal
+            }
+            let f ws.file(file)
+            let tok answers.token_at(f, offset)
+            let k f.toks[tok as size_t]
+            var stop k.stop
+            if k.kind = T_KEYWORD
+                stop := k.stop - 1
+            answers.range(w, f, k.start, stop)
+        }
+        else if tx.same(m, "textDocument/rename")
+        {
+            let fresh params.get("newName").as_string()
+            let refusal answers.rename_refusal(ws, sheet, file, offset, fresh.as_slice())
+            if refusal.get_length() > 0
+            {
+                w.null_value()
+                return refusal
+            }
+            w.begin_object()
+            w.key("changes")
+            w.begin_object()
+            let count answers.occurrences(ws, sheet, file, offset, 2, true, fresh.as_slice(), w)
+            w.end_object()
+            w.end_object()
+        }
+        else if tx.same(m, "textDocument/prepareCallHierarchy")
+        {
+            w.begin_array()
+            calls.prepare(ws, sheet, file, offset, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/documentSymbol")
+        {
+            w.begin_array()
+            answers.outline(ws, file, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/foldingRange")
+        {
+            w.begin_array()
+            answers.folds(ws, file, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/selectionRange")
+        {
+            w.begin_array()
+            let positions params.get("positions")
+            var i: size_t 0
+            while i < positions.length()
+            {
+                answers.selection(ws, file, server.offset_at(ws, file, positions.item(i)), w)
+                i := i + 1
+            }
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/semanticTokens/full")
+        {
+            w.begin_object()
+            w.key("data")
+            w.begin_array()
+            answers.meanings(ws, sheet, file, w)
+            w.end_array()
+            w.end_object()
+        }
+        else if tx.same(m, "textDocument/formatting")
+        {
+            w.begin_array()
+            assist.format(ws, file, 0, 0x3FFFFFFF, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/rangeFormatting")
+        {
+            w.begin_array()
+            let range params.get("range")
+            var last range.get("end").get("line").as_i64() as int
+            if (range.get("end").get("character").as_i64() = 0) and (last > (range.get("start").get("line").as_i64() as int))
+                last := last - 1
+            assist.format(ws, file, range.get("start").get("line").as_i64() as int, last, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/onTypeFormatting")
+        {
+            w.begin_array()
+            let line params.get("position").get("line").as_i64() as int
+            assist.format(ws, file, line, line, w)
+            w.end_array()
+        }
+        else if tx.same(m, "textDocument/codeAction")
+        {
+            w.begin_array()
+            let found params.get("context").get("diagnostics")
+            let f ws.file(file)
+            var i: size_t 0
+            while i < found.length()
+            {
+                let d found.item(i)
+                if d.get("code").is_text()
+                {
+                    let range d.get("range")
+                    let from tx.offset_of(f.source.as_slice(), f.lines, range.get("start").get("line").as_i64() as int, range.get("start").get("character").as_i64() as int)
+                    let to tx.offset_of(f.source.as_slice(), f.lines, range.get("end").get("line").as_i64() as int, range.get("end").get("character").as_i64() as int)
+                    assist.actions(ws, sheet, file, d.get("code").as_string().as_slice(), from, to, w)
+                }
+                i := i + 1
+            }
+            w.end_array()
+        }
+        else
+            w.null_value()
+        ""
+    }
+
+    ; dsssl.check, dsssl.buildPdf, dsssl.buildFot: each with the uri of a file
+    procedure command(mutable ws: ref[Workspace], params: JsonValue, mutable w: ref[JsonWriter]) returns String
+    {
+        let name params.get("command").as_string()
+        let arguments params.get("arguments")
+        var file 0 - 1
+        if arguments.is_array() and (arguments.length() > 0)
+            file := server.file_of(ws, arguments.item(0))
+        if file < 0
+        {
+            ; the configured stylesheet, else the first file the editor holds
+            if ws.stylesheet.get_length() > 0
+            {
+                let path server.absolute(ws, ws.stylesheet.as_slice())
+                file := ws.load(path.as_slice(), false)
+            }
+            var i 0
+            while (file < 0) and (i < (ws.files.get_length() as int))
+            {
+                let cell: ref[FileInfo]? ws.files[i as size_t]
+                if cell <> null
+                {
+                    if (cell as ref[FileInfo]).held
+                        file := i
+                }
+                i := i + 1
+            }
+        }
+        if file < 0
+            return "there is no stylesheet to run the engine with"
+        var said String()
+        if tx.same(name.as_slice(), "dsssl.check")
+            said := server.engine(ws, file, "fot", false)
+        else if tx.same(name.as_slice(), "dsssl.buildPdf")
+            said := server.engine(ws, file, "pdf", true)
+        else if tx.same(name.as_slice(), "dsssl.buildFot")
+            said := server.engine(ws, file, "fot", true)
+        else
+            return "no such command"
+        ; say it in the editor, and answer it
+        var note JsonWriter()
+        note.begin_object()
+        note.key("jsonrpc")
+        note.text("2.0")
+        note.key("method")
+        note.text("window/showMessage")
+        note.key("params")
+        note.begin_object()
+        note.key("type")
+        note.integer(3)
+        note.key("message")
+        note.text(said.as_slice())
+        note.end_object()
+        note.end_object()
+        rpc.write_message(note.bytes())
+        w.key("result")
+        w.text(said.as_slice())
+        ""
+    }
+
+    procedure capabilities(mutable w: ref[JsonWriter])
+    {
+        w.begin_object()
+        w.key("capabilities")
+        w.begin_object()
+        w.key("positionEncoding")
+        w.text("utf-16")
+        w.key("textDocumentSync")
+        w.begin_object()
+        w.key("openClose")
+        w.boolean(true)
+        w.key("change")
+        w.integer(2)
+        w.key("save")
+        w.boolean(true)
+        w.end_object()
+        w.key("completionProvider")
+        w.begin_object()
+        w.key("triggerCharacters")
+        w.begin_array()
+        w.text("(")
+        w.text(" ")
+        w.text("'")
+        w.text("#")
+        w.text("&")
+        w.text("\"")
+        w.end_array()
+        w.end_object()
+        w.key("hoverProvider")
+        w.boolean(true)
+        w.key("signatureHelpProvider")
+        w.begin_object()
+        w.key("triggerCharacters")
+        w.begin_array()
+        w.text("(")
+        w.text(" ")
+        w.end_array()
+        w.end_object()
+        w.key("definitionProvider")
+        w.boolean(true)
+        w.key("implementationProvider")
+        w.boolean(true)
+        w.key("referencesProvider")
+        w.boolean(true)
+        w.key("documentHighlightProvider")
+        w.boolean(true)
+        w.key("documentSymbolProvider")
+        w.boolean(true)
+        w.key("workspaceSymbolProvider")
+        w.boolean(true)
+        w.key("foldingRangeProvider")
+        w.boolean(true)
+        w.key("selectionRangeProvider")
+        w.boolean(true)
+        w.key("documentFormattingProvider")
+        w.boolean(true)
+        w.key("documentRangeFormattingProvider")
+        w.boolean(true)
+        w.key("documentOnTypeFormattingProvider")
+        w.begin_object()
+        w.key("firstTriggerCharacter")
+        w.text("\n")
+        w.key("moreTriggerCharacter")
+        w.begin_array()
+        w.text(")")
+        w.end_array()
+        w.end_object()
+        w.key("callHierarchyProvider")
+        w.boolean(true)
+        w.key("renameProvider")
+        w.begin_object()
+        w.key("prepareProvider")
+        w.boolean(true)
+        w.end_object()
+        w.key("codeActionProvider")
+        w.begin_object()
+        w.key("codeActionKinds")
+        w.begin_array()
+        w.text("quickfix")
+        w.end_array()
+        w.end_object()
+        w.key("executeCommandProvider")
+        w.begin_object()
+        w.key("commands")
+        w.begin_array()
+        w.text("dsssl.check")
+        w.text("dsssl.buildPdf")
+        w.text("dsssl.buildFot")
+        w.end_array()
+        w.end_object()
+        w.key("semanticTokensProvider")
+        w.begin_object()
+        w.key("legend")
+        w.begin_object()
+        w.key("tokenTypes")
+        w.begin_array()
+        w.text("keyword")
+        w.text("function")
+        w.text("variable")
+        w.text("parameter")
+        w.text("class")
+        w.text("property")
+        w.text("namespace")
+        w.text("type")
+        w.text("macro")
+        w.end_array()
+        w.key("tokenModifiers")
+        w.begin_array()
+        w.text("declaration")
+        w.text("defaultLibrary")
+        w.end_array()
+        w.end_object()
+        w.key("full")
+        w.boolean(true)
+        w.end_object()
+        w.end_object()
+        w.key("serverInfo")
+        w.begin_object()
+        w.key("name")
+        w.text("dssslls")
+        w.key("version")
+        w.text("0.1.0")
+        w.end_object()
+        w.end_object()
+    }
+}
