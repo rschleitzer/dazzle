@@ -44,7 +44,10 @@
 //    in that line as a line of a paragraph like it has it;
 //  - what sets nothing at the end of a page sequence is marked on the
 //    last page of that sequence (origins/ends.sgml), and a rule of no
-//    length draws nothing;
+//    length draws nothing; a paragraph without content there whose line
+//    the page has no room for is marked under the last line, with an
+//    eleventh number, 1 -- and the same paragraph with a letter in it is
+//    the first line of a page more;
 //  - a mark in a line says how its element sets its text -- the size,
 //    the baseline of that text in the line, slanted or bold --, and no
 //    other mark does; in `all` an emphasis says slanted and an element
@@ -108,8 +111,9 @@ let moded_lines = 0;
 let said_how = 0, slanted = 0;
 // the marks of paragraphs that set nothing, and those beside a line of a paragraph of their kind
 let said_empty = 0, like_seen = 0;
-// the elements of origins/ends.sgml marked on the page of their chapter
-let ends_marked = 0;
+// the elements of origins/ends.sgml marked on the page of their chapter,
+// and the paragraphs without content there that say their line has no room
+let ends_marked = 0, no_room = 0;
 // the parts of footnotes at the foot of pages, and the footnotes that have more than one
 let note_parts = 0, parted = 0;
 // the rules said, how often one was come to in another way, and the runs that say a rule of their own
@@ -375,7 +379,11 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       // line that paragraph would have: those three, and how high that
       // line would be -- its baseline in it, and no line of the page is
       // that paragraph's
-      if (mark.length === 10) {
+      // (and with an eleventh, 1, that this line has no room on the page:
+      // only under the last line of a page, in origins/ends.sgml)
+      if (mark.length === 11 && (mark[10] !== 1 || name !== 'ends' || page.lines.some(l => l[1] + l[3] > mark[2] + 1)))
+        fail(`${at}: the mark of element ${element} says ${JSON.stringify(mark.slice(6))}, a line without room, on a page whose lines end at ${Math.max(...page.lines.map(l => l[1] + l[3]))}`);
+      if (mark.length === 10 || mark.length === 11) {
         const high = mark[9], my = mark[2];
         if (paragraph !== 1 || within !== 0 || !(Number.isInteger(size) && size > 0) || ![0, 1, 2, 3].includes(how)
           || !(Number.isInteger(high) && high >= size) || !(Number.isInteger(base) && base > my && base <= my + high)
@@ -500,22 +508,47 @@ for (const [dir, name, fonts] of DOCUMENTS) {
   if (name === 'ends') {
     // What sets nothing at the end of a page sequence -- a paragraph
     // without content, an element whose rule makes nothing -- is marked
-    // all the same, once, on the last page of its sequence (a chapter a
-    // page here); and a rule of no length is no ink.
+    // all the same, once, on the last page of its sequence; and a rule
+    // of no length is no ink.
     for (let element = 0; element < elements.length; element++)
       if (marked.get(element) !== 1) fail(`ends: element ${element} (${names[element]}) is marked ${marked.get(element) || 0} times`);
     const page_of = e => doc.pages.findIndex(page => page.marks.some(m => m[0] === e));
+    const mark_of = e => doc.pages.flatMap(page => page.marks).find(m => m[0] === e);
     const chapters = names.map((n, e) => n === 'ch' ? e : -1).filter(e => e >= 0);
-    if (chapters.length !== 2 || doc.pages.length !== 2) fail(`ends: ${chapters.length} chapters on ${doc.pages.length} pages`);
+    // (a chapter a page, but the last: two)
+    const first = chapters.map(page_of), last = chapters.map((ch, k) => (first[k + 1] ?? doc.pages.length) - 1);
+    if (chapters.length !== 4 || doc.pages.length !== 5 || first.join(' ') !== '0 1 2 3') fail(`ends: ${chapters.length} chapters on ${doc.pages.length} pages, beginning on ${first.map(p => p + 1)}`);
     chapters.forEach((ch, k) => {
-      for (let e = ch; e < (chapters[k + 1] ?? elements.length); e++) {
-        if (page_of(e) !== k) fail(`ends: element ${e} (${names[e]}) of chapter ${k + 1} is marked on page ${page_of(e) + 1}`);
+      const end = chapters[k + 1] ?? elements.length;
+      for (let e = ch; e < end; e++) {
+        // what sets nothing behind the last text of the chapter: on its last page
+        const trails = elements.slice(e, end).every(own => own.length === 0);
+        const on = page_of(e);
+        if (on < first[k] || on > last[k] || (trails && on !== last[k])) fail(`ends: element ${e} (${names[e]}) of chapter ${k + 1}, pages ${first[k] + 1} to ${last[k] + 1}, is marked on page ${on + 1}`);
         else ends_marked++;
       }
     });
     const bare = elements.map((own, e) => names[e] === 'p' && own.length === 0 ? e : -1).filter(e => e >= 0);
-    for (const e of bare)
-      if (doc.pages.flatMap(page => page.marks).find(m => m[0] === e)?.length !== 10) fail(`ends: the mark of the paragraph without content ${e} does not say the line it would have`);
+    // The paragraphs without content of the first two chapters have room
+    // for their line, and say it; the one of the third stands behind ten
+    // lines that fill the page: it is marked on that page -- a paragraph
+    // without content makes no page --, under its last line, and says that
+    // its line has no room there. The fourth chapter is the third with a
+    // letter in that paragraph: its line is the first of the next page.
+    if (bare.length !== 3) fail(`ends: ${bare.length} paragraphs without content`);
+    bare.forEach((e, k) => {
+      const mark = mark_of(e), page = doc.pages[page_of(e)];
+      if (mark?.length !== (k < 2 ? 10 : 11)) fail(`ends: the mark of the paragraph without content ${e} says ${JSON.stringify(mark?.slice(6))}`);
+      else if (k === 2) {
+        const under = Math.max(...page.lines.map(l => l[1] + l[3]));
+        if (page_of(e) !== last[2] || first[2] !== last[2] || page.lines.length !== 10 || mark[2] < under || mark[2] + mark[9] <= page.height - 28346 || mark[2] > page.height - 28346)
+          fail(`ends: the paragraph without content behind a full page is marked at ${mark[2]} on page ${page_of(e) + 1}, whose ${page.lines.length} lines end at ${under}`);
+        else no_room++;
+      }
+    });
+    const typed = doc.pages[last[3]];
+    if (last[3] !== first[3] + 1 || typed.lines.length !== 1 || typed.lines[0][1] !== 28346 || doc.pages[first[3]].lines.length !== 10)
+      fail(`ends: with a letter in it the paragraph behind a full page is on page ${last[3] + 1} of ${first[3] + 1}..., ${JSON.stringify(typed.lines.map(l => l.slice(0, 4)))}`);
     const specks = doc.pages.flatMap(page => page.ops).filter(op => op[0] === 'line' && op[1] === op[3] && op[2] === op[4]);
     if (specks.length > 0) fail(`ends: a rule of no length is drawn: ${JSON.stringify(specks[0])}`);
   }
@@ -575,6 +608,7 @@ if (failures.length > 0) {
 if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
 if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
+if (no_room !== 1) { console.log(`dazzle-origins: FAIL ${no_room} paragraphs without content say that their line has no room on their page`); process.exit(1); }
 if (ends_marked === 0) { console.log('dazzle-origins: FAIL nothing is marked at the end of a page sequence'); process.exit(1); }
 if (said_empty === 0 || like_seen === 0) { console.log(`dazzle-origins: FAIL ${said_empty} marks of paragraphs that set nothing say how they would set their text, ${like_seen} of them beside a line of a paragraph like them`); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);

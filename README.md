@@ -133,7 +133,10 @@ A table that goes on to another page has its own lines there: its
 `before-row-border:` over its head set again. A row that no page holds is
 set in parts: of every cell as much as the page holds, up to a place where
 one of its lines or blocks begins, the rest under the head on the next
-page, the borders of the cells beside every part. A word that is wider
+page. Every part has the borders of the cells beside it, the first the
+border before the row and the last the one after it; and where the row
+leaves a page the table has its own lines as at any other break, under
+the part and over the head set again. A word that is wider
 than its line, with nothing before it the line could end at, is parted
 where the line ends (the standard leaves that to the formatter; it ran over
 the edge of its column into the next cell).
@@ -248,7 +251,12 @@ paragraph would have -- the size, the baseline, slanted or bold, and how
 high the line would be --, at the place its first line would begin: on
 the page that line would be on, though what follows goes to the next. And
 what sets nothing at the end of a page sequence is marked on the last page
-of that sequence, where nothing of it is set behind it any more.
+of that sequence, where nothing of it is set behind it any more. A
+paragraph without content makes no page: where it ends a page sequence on
+a page that is full -- or stands at the foot of one before something lower
+than a line --, its mark stands there under the last line and has an
+eleventh number, 1: the line it says has no room on that page, and a
+character typed into the paragraph begins the next.
 A line names the element its paragraph was made
 for, and that is the element whose text the paragraph is: a paragraph a
 rule makes for its element and fills with another element processed in a

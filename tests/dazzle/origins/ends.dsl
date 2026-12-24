@@ -3,7 +3,11 @@
      sequence of pages of its own and ends with a paragraph without content
      and an element whose rule makes nothing. Their marks are on the last
      page of their chapter, though nothing of it is set behind them; and a
-     rule of no length is a place, with nothing drawn. -->
+     rule of no length is a place, with nothing drawn. The third chapter
+     fills its page, ten paragraphs of a line each: the paragraph without
+     content behind them has no room there, is marked there all the same
+     and says so; the fourth is the third with a letter in that paragraph,
+     which begins its second page. -->
 <style-sheet>
 <style-specification>
 <style-specification-body>
