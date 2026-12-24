@@ -428,7 +428,7 @@ irm https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.ps1 | iex
 |---|---|
 | macOS 26 on Apple silicon | `dazzle-<day>-<commit>-darwin-arm64.tar.gz` |
 | macOS 15 and newer on Intel | `...-darwin-x86_64.tar.gz` |
-| Linux on x86-64: glibc 2.35 and newer (Debian 12, Ubuntu 22.04 ...), and RHEL 9 with its rebuilds | `...-linux-x86_64.tar.gz` |
+| Linux on x86-64, glibc 2.34 and newer (RHEL 9, Debian 12, Ubuntu 22.04 ...) | `...-linux-x86_64.tar.gz` |
 | Linux on arm64, the same | `...-linux-aarch64.tar.gz` |
 | Windows 10 and newer on x64 | `...-windows-x86_64.zip` |
 | Windows 11 on arm64 | `...-windows-arm64.zip` |
@@ -458,6 +458,11 @@ that fails leaves what was installed before as it was.
 | another directory | `--prefix <dir>` | `$env:DAZZLE_PREFIX`, `-Prefix` |
 | an archive you fetched yourself, from its directory | `--from <dir>` | `$env:DAZZLE_INSTALL_BASE`, `-From` |
 | take it all away again | `--uninstall` | `$env:DAZZLE_UNINSTALL = '1'`, `-Uninstall` |
+| say the options, and do nothing | `--help` | `$env:DAZZLE_HELP = '1'`, `-Help` |
+
+`dazzle --help` in a new terminal says whether the engine is found.
+(`dazzle -v` says its version and then goes on to read a document from its
+standard input: `dazzle -v < /dev/null`, on Windows `dazzle -v < NUL`.)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh -s -- --uninstall
@@ -465,7 +470,9 @@ curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh 
 
 removes the files the script laid out, the directory if nothing else is in
 it, and `~/.cache/dazzle`, where the engine keeps the catalog it carries; on
-Windows the entry in your `PATH` as well.
+Windows the entry in your `PATH` as well. With `--prefix` it leaves
+`~/.cache/dazzle` alone: that is every dazzle's of yours, not the one
+installation's, and the first one keeps it.
 
 **The programs are not signed.** Nobody but this repository vouches for
 them: no Apple notarisation, no certificate Windows knows. What that means
@@ -497,7 +504,7 @@ A release holds more than the programs, each with its checksum, and
   modules that keep them in a web page, the same for every system (see
   [In the browser](#in-the-browser)).
 - `dazzle-book-<day>-<commit>.pdf` -- [The dazzle Book](#the-book), set by
-  the engine of that release.
+  the engine of that release on Linux, in the Liberation fonts.
 
 ### With Scaly
 
@@ -538,7 +545,7 @@ them.
 On macOS and Linux compiling the engine needs a 64 MB stack
 (`ulimit -s 65520` in the shell first); on Windows the compiler brings its own.
 
-A program built this way says the number of its package for its version (`dazzle -v`). The day
+A program built this way says the number of its package for its version (`dazzle -v < /dev/null`). The day
 and the commit are stamped in by `tools/release.sh`, which builds what the
 [releases](https://github.com/rschleitzer/dazzle/releases) hand out; the
 `VERSION` file of a release names the pdf package too, by the git tree of
@@ -553,12 +560,21 @@ that did not regenerate that repository's checked-in files byte for byte and
 pass the engine's suites --, `tools/release-web.sh` the modules for a web
 page, `tools/release-vsix.sh` the packages of the extension from the
 archives, `tools/release-book.sh` the book. The workflow builds on six
-runners, the two for Linux in a container of the oldest system promised,
-and then proves each archive where nothing was built: on a second runner of
+runners, the two for Linux in a container of the oldest system promised
+(AlmaLinux 9: the programs ask for no newer C library than its 2.34). The
+archive for the Intel Mac is built with the profiles the leg for Apple
+silicon trained (`RELEASE_PROFILES`): no LLVM 21 is to be had for that
+system any more, and the compiler's code before a processor is chosen is
+the same for both in all but a few functions -- those are built without
+their counts, and the archive's `VERSION` says how many. The book of a
+release is set on Linux, in the Liberation fonts, which have the widths of
+the Times New Roman, Arial and Courier New it is set in on a Mac. The
+workflow then proves each archive where nothing was built: on a second runner of
 its system, with the installation script and the archive alone
 (`tests/release/proof.mjs` -- the first chapter of the book command by
-command, the language server as an editor starts it, and everything taken
-away again). Nothing is published unless all of it is there.
+command, the language server as an editor starts it, the script's help as
+a file and through a pipe, a second installation at another place, and
+everything taken away again). Nothing is published unless all of it is there.
 
 To work on the pdf package alongside, link a checkout of it in as
 `packages/pdf` (git ignores the link here); the packages of this directory
@@ -796,7 +812,8 @@ as a package for each of the six systems, with that system's `dssslls` and
 `dazzle` in it -- `code --install-extension dsssl-<version>-<target>.vsix`,
 the target being `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
 `win32-x64` or `win32-arm64` -- and the extension starts the programs it
-brought along unless the settings name others. (One package for each
+brought along unless the settings name others, and reads the `xml.dcl` it
+brought before an XML document where the folder has none. (One package for each
 system, not one that fetches its program when it is first used: an
 extension that works without the network and runs nothing it did not come
 with. It is the form the Marketplace hands each machine its own in; the
@@ -959,7 +976,8 @@ file names of Windows and line ends of two characters (`names.mjs` -- on
 Windows with that system's own names and the engine started through
 `cmd.exe`, elsewhere with the parser's switch `SP_FILENAMES=msdos` over a
 directory called `c:`), and which programs the extension's entry starts
-(`extension.mjs`, the editor stood in for). `tests/lsp/vscode.sh` runs the
+and which declaration for XML it names (`extension.mjs`, the editor stood
+in for). `tests/lsp/vscode.sh` runs the
 extension in a Visual Studio Code named to it.
 
 ### In a page

@@ -12,6 +12,30 @@
 #                      LLVM's clang, which links the instrumented program
 #   git                to fetch the training material
 #
+# A machine without that LLVM borrows the profiles of one that has it:
+#   RELEASE_PROFILES_OUT   a directory this run writes its profiles into,
+#                      with the ESIS its training parses wrote and a line
+#                      naming the commit of the training material
+#   RELEASE_PROFILES   such a directory, written on another machine: this run
+#                      builds nothing instrumented and trains nothing, and
+#                      needs no llvm-profdata. A profile counts the blocks
+#                      of the compiler's code before a target is chosen,
+#                      and that code is the same for another processor in
+#                      all but a few functions (measured 2026-12-24, Apple
+#                      silicon's profiles for the Intel Mac: 20 of dazzle's
+#                      3121 functions and 9 of onsgmls's 936 are another
+#                      shape there). Those are built without their counts,
+#                      and this script says how many, in its output and in
+#                      the archive's VERSION; a profile of another commit,
+#                      or one that fits more than a hundred functions of a
+#                      program not, stops it. With a profile trained here
+#                      a single one stops it, as ever. The checks of step 5
+#                      are the same;
+#                      the ESIS is held against the borrowed one. The
+#                      Intel Mac's leg of the workflow goes this way, with
+#                      the profiles of the leg for Apple silicon: Homebrew
+#                      builds no LLVM 21 for that system any more.
+#
 # Two things a build machine may say:
 #   RELEASE_SYSTEM     the system's name in the archive (windows-arm64), for
 #                      a machine this script takes for another: it asks
@@ -72,15 +96,22 @@ SCALY="${SCALY:-$(command -v scaly || true)}"
 # the training runs start it from other directories
 case "$SCALY" in /*) ;; *) SCALY="$ROOT/$SCALY" ;; esac
 
+BORROWED="${RELEASE_PROFILES:-}"
+if [ -n "$BORROWED" ]; then
+  case "$BORROWED" in /*) ;; *) BORROWED="$ROOT/$BORROWED" ;; esac
+  for f in dazzle.profdata onsgmls.profdata trained; do
+    [ -f "$BORROWED/$f" ] || { echo "release: FAIL — no $f in $BORROWED (RELEASE_PROFILES)"; exit 1; }
+  done
+fi
 PROFDATA="${PROFDATA:-}"
-if [ -z "$PROFDATA" ]; then
+if [ -z "$PROFDATA" ] && [ -z "$BORROWED" ]; then
   # the one of LLVM 21 first: a plain `llvm-profdata` on the PATH may be
   # another LLVM's, and that one refuses the raw profile by its version
   for c in llvm-profdata-21 /opt/homebrew/opt/llvm@21/bin/llvm-profdata /usr/local/opt/llvm@21/bin/llvm-profdata llvm-profdata; do
     if command -v "$c" > /dev/null 2>&1; then PROFDATA="$c"; break; fi
   done
 fi
-[ -n "$PROFDATA" ] || { echo "release: FAIL — no llvm-profdata (LLVM 21) on the PATH (or \$PROFDATA)"; exit 1; }
+[ -n "$PROFDATA" ] || [ -n "$BORROWED" ] || { echo "release: FAIL — no llvm-profdata (LLVM 21) on the PATH (or \$PROFDATA)"; exit 1; }
 
 EXE=""
 case "$(uname -s)" in
@@ -129,15 +160,18 @@ sed "s|^    StringC(\"$V\")\$|    StringC(\"$V $DAY $COMMIT\")|" "$W/Cli.scaly.k
 
 export SCALY_CACHE="$W/cache"
 
-# 2. instrumented
-echo "release: dazzle, instrumented"
-"$SCALY" build "$PROGRAM" --pgo-train -o "$W/dazzle-train$EXE" > "$W/train-build.log" 2>&1 \
-  || { tail -20 "$W/train-build.log"; echo "release: FAIL — the instrumented build"; exit 1; }
-
-echo "release: onsgmls, instrumented"
 ONSGMLS="packages/opensp/$(tools/version.sh opensp)/programs/onsgmls.scaly"
-"$SCALY" build "$ONSGMLS" --pgo-train -o "$W/onsgmls-train$EXE" > "$W/onsgmls-train-build.log" 2>&1 \
-  || { tail -20 "$W/onsgmls-train-build.log"; echo "release: FAIL — the instrumented build of onsgmls"; exit 1; }
+
+# 2. instrumented
+if [ -z "$BORROWED" ]; then
+  echo "release: dazzle, instrumented"
+  "$SCALY" build "$PROGRAM" --pgo-train -o "$W/dazzle-train$EXE" > "$W/train-build.log" 2>&1 \
+    || { tail -20 "$W/train-build.log"; echo "release: FAIL — the instrumented build"; exit 1; }
+
+  echo "release: onsgmls, instrumented"
+  "$SCALY" build "$ONSGMLS" --pgo-train -o "$W/onsgmls-train$EXE" > "$W/onsgmls-train-build.log" 2>&1 \
+    || { tail -20 "$W/onsgmls-train-build.log"; echo "release: FAIL — the instrumented build of onsgmls"; exit 1; }
+fi
 
 # 3. training
 TRAIN="${SCALY_TRAIN:-}"
@@ -146,7 +180,18 @@ if [ -z "$TRAIN" ]; then
   echo "release: fetching the training material"
   # as it is in the repository: a Git for Windows that turns line ends on
   # checkout would hand the check below files nobody generated
-  git -c core.autocrlf=false clone -q --depth 1 https://github.com/rschleitzer/Scaly "$TRAIN"
+  if [ -n "$BORROWED" ]; then
+    # the commit the borrowed profiles were trained on: the ESIS of step 5
+    # is held against what was parsed there
+    material="$(sed -n 's/^material //p' "$BORROWED/trained")"
+    [ -n "$material" ] || { echo "release: FAIL — $BORROWED/trained names no commit of the training material"; exit 1; }
+    git -c core.autocrlf=false init -q "$TRAIN"
+    git -C "$TRAIN" -c core.autocrlf=false fetch -q --depth 1 https://github.com/rschleitzer/Scaly "$material" \
+      && git -C "$TRAIN" -c core.autocrlf=false checkout -q FETCH_HEAD \
+      || { echo "release: FAIL — the training material at $material"; exit 1; }
+  else
+    git -c core.autocrlf=false clone -q --depth 1 https://github.com/rschleitzer/Scaly "$TRAIN"
+  fi
 fi
 [ -x "$TRAIN/mkp" ] || { echo "release: FAIL — no mkp in $TRAIN"; exit 1; }
 # The runs write line feeds on every system (SP_LINE_TERM, the reference's
@@ -161,13 +206,6 @@ train() { # the three runs with the engine $1
   ( cd "$TRAIN/docs" && DAZZLE="$1" SCALY="$SCALY" ./html.sh && DAZZLE="$1" ./pdf.sh ) > "$W/docs.log" 2>&1 \
     || { tail -20 "$W/docs.log"; return 1; }
 }
-echo "release: training"
-mkdir -p "$W/prof"
-LLVM_PROFILE_FILE="$W/prof/train-%p.profraw" train "$W/dazzle-train$EXE" \
-  || { echo "release: FAIL — a training run"; exit 1; }
-ls "$W/prof"/*.profraw > /dev/null 2>&1 || { echo "release: FAIL — the training runs wrote no profile"; exit 1; }
-"$PROFDATA" merge -o "$W/dazzle.profdata" "$W/prof"/*.profraw
-
 # onsgmls: the documents the runs above read, each to its ESIS (kept, for the
 # check in step 5). The specification is the large one -- a DocBook book with
 # its DTD and every chapter an entity.
@@ -180,22 +218,60 @@ parse_all() { # the parses with the program $1, their output into the directory 
   ( cd "$TRAIN/docs" && SP_ENCODING=utf-8 "$1" scaly-spec.xml > "$2/scaly-spec.esis" 2> "$2/scaly-spec.err" \
       && SP_ENCODING=utf-8 "$1" -s scaly-spec.xml > /dev/null 2>&1 ) || return 1
 }
-mkdir -p "$W/prof-onsgmls"
-LLVM_PROFILE_FILE="$W/prof-onsgmls/train-%p.profraw" parse_all "$W/onsgmls-train$EXE" "$W/esis-train" \
-  || { echo "release: FAIL — a training parse of onsgmls"; exit 1; }
-ls "$W/prof-onsgmls"/*.profraw > /dev/null 2>&1 || { echo "release: FAIL — the training parses wrote no profile"; exit 1; }
-"$PROFDATA" merge -o "$W/onsgmls.profdata" "$W/prof-onsgmls"/*.profraw
+if [ -n "$BORROWED" ]; then
+  echo "release: the profiles of $(sed -n 's/^system //p' "$BORROWED/trained") -- nothing is trained here"
+  cp "$BORROWED/dazzle.profdata" "$BORROWED/onsgmls.profdata" "$W/"
+  mkdir -p "$W/esis-train"
+  cp "$BORROWED"/esis/*.esis "$W/esis-train/" 2> /dev/null \
+    || { echo "release: FAIL — no ESIS of the training parses in $BORROWED/esis"; exit 1; }
+else
+  echo "release: training"
+  mkdir -p "$W/prof"
+  LLVM_PROFILE_FILE="$W/prof/train-%p.profraw" train "$W/dazzle-train$EXE" \
+    || { echo "release: FAIL — a training run"; exit 1; }
+  ls "$W/prof"/*.profraw > /dev/null 2>&1 || { echo "release: FAIL — the training runs wrote no profile"; exit 1; }
+  "$PROFDATA" merge -o "$W/dazzle.profdata" "$W/prof"/*.profraw
+
+  mkdir -p "$W/prof-onsgmls"
+  LLVM_PROFILE_FILE="$W/prof-onsgmls/train-%p.profraw" parse_all "$W/onsgmls-train$EXE" "$W/esis-train" \
+    || { echo "release: FAIL — a training parse of onsgmls"; exit 1; }
+  ls "$W/prof-onsgmls"/*.profraw > /dev/null 2>&1 || { echo "release: FAIL — the training parses wrote no profile"; exit 1; }
+  "$PROFDATA" merge -o "$W/onsgmls.profdata" "$W/prof-onsgmls"/*.profraw
+
+  # for a machine that cannot train
+  if [ -n "${RELEASE_PROFILES_OUT:-}" ]; then
+    P="$RELEASE_PROFILES_OUT"
+    case "$P" in /*) ;; *) P="$ROOT/$P" ;; esac
+    mkdir -p "$P/esis"
+    cp "$W/dazzle.profdata" "$W/onsgmls.profdata" "$P/"
+    cp "$W/esis-train"/*.esis "$P/esis/"
+    printf 'system %s\nmaterial %s\ndazzle %s %s %s\n' "$SYSTEM" "$(git -C "$TRAIN" rev-parse HEAD)" "$V" "$DAY" "$COMMIT" > "$P/trained"
+    echo "release: the profiles, for a machine that borrows them -> $P"
+  fi
+fi
 
 # 4. the programs
+# A profile trained here fits every function or the build is wrong. A
+# borrowed one does not fit the few functions that are another shape for
+# this processor; more than a few, and it is another program's.
+MISFIT=0
+if [ -n "$BORROWED" ]; then
+  MISFIT=100
+  of="$(sed -n 's/^dazzle //p' "$BORROWED/trained")"
+  [ "$of" = "$V $DAY $COMMIT" ] || { echo "release: FAIL — the profiles in $BORROWED are of dazzle $of, and this is $V $DAY $COMMIT"; exit 1; }
+fi
 echo "release: dazzle and onsgmls with their profiles"
 "$SCALY" build "$PROGRAM" --pgo "$W/dazzle.profdata" -o "$W/dazzle$EXE" > "$W/pgo-build.log" 2>&1 \
   || { tail -20 "$W/pgo-build.log"; echo "release: FAIL — the build with the profile"; exit 1; }
 stale=$(grep -c 'profile data may be out of date\|function control flow change detected' "$W/pgo-build.log" || true)
-[ "$stale" = 0 ] || { echo "release: FAIL — $stale warnings of a profile that does not fit the program"; exit 1; }
+[ "$stale" -le "$MISFIT" ] || { echo "release: FAIL — $stale warnings of a profile that does not fit the program"; exit 1; }
+unfit="$stale of dazzle's functions"
 "$SCALY" build "$ONSGMLS" --pgo "$W/onsgmls.profdata" -o "$W/onsgmls$EXE" > "$W/onsgmls-build.log" 2>&1 \
   || { tail -20 "$W/onsgmls-build.log"; echo "release: FAIL — onsgmls with the profile"; exit 1; }
 stale=$(grep -c 'profile data may be out of date\|function control flow change detected' "$W/onsgmls-build.log" || true)
-[ "$stale" = 0 ] || { echo "release: FAIL — $stale warnings of a profile that does not fit onsgmls"; exit 1; }
+[ "$stale" -le "$MISFIT" ] || { echo "release: FAIL — $stale warnings of a profile that does not fit onsgmls"; exit 1; }
+unfit="$unfit and $stale of onsgmls's"
+[ -z "$BORROWED" ] || echo "release: built without their counts, being of another shape on this processor: $unfit"
 
 # the language server: the engine is linked into it, stamped as above
 echo "release: dssslls"
@@ -253,7 +329,8 @@ DSSSL stylesheets. https://github.com/rschleitzer/dazzle
   dsssl/     the catalog and the DTDs that read a stylesheet. dazzle carries
              them; they are here for onsgmls and other SGML tools
              (SGML_CATALOG_FILES=<this directory>/dsssl/catalog)
-  VERSION    what this build is; `dazzle -v` says the same
+  VERSION    what this build is; `dazzle -v < /dev/null` says the same (on
+             Windows `< NUL`: after its version it reads a document)
   LICENSE    the licence
 
 The programs need nothing beside them and may lie anywhere: put them into a
@@ -276,6 +353,8 @@ else
 fi
 [ -n "$PDF" ] || { echo "release: FAIL — cannot tell which pdf package was built in"; exit 1; }
 printf "dazzle $V %s %s for %s\npdf $PDFV tree %s\nhttps://github.com/rschleitzer/dazzle\n" "$DAY" "$COMMIT" "$SYSTEM" "$PDF" > "$W/$NAME/VERSION"
+# where the profile is another system's, the archive says whose
+[ -z "$BORROWED" ] || echo "profile trained on $(sed -n 's/^system //p' "$BORROWED/trained"); built without their counts: $unfit" >> "$W/$NAME/VERSION"
 if [ "$os" = windows ]; then
   ARCHIVE="$NAME.zip"
   ( cd "$W" && "$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe" -a -c -f "$(cygpath -w "$OUT/$ARCHIVE")" "$NAME" )

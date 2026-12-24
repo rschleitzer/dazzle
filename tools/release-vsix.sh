@@ -93,9 +93,11 @@ for pair in darwin-arm64:darwin-arm64 darwin-x86_64:darwin-x64 linux-x86_64:linu
   pack "$target"
   # what was packed is what lay there: the program, and as a program
   listing="$(unzip -Z "$DIR/dsssl-$V-$target.vsix" 2> /dev/null || true)"
-  echo "$listing" | grep -q "extension/bin/dssslls$exe\$" || { echo "release-vsix: FAIL — dsssl-$V-$target.vsix holds no bin/dssslls$exe"; exit 1; }
+  # (not grep -q: it leaves at its first line, and the listing's writer
+  # then says "Broken pipe" into the log)
+  echo "$listing" | grep "extension/bin/dssslls$exe\$" > /dev/null || { echo "release-vsix: FAIL — dsssl-$V-$target.vsix holds no bin/dssslls$exe"; exit 1; }
   if [ -z "$exe" ]; then
-    echo "$listing" | grep "extension/bin/dssslls\$" | grep -q '^-rwx' || { echo "release-vsix: FAIL — bin/dssslls is not a program in dsssl-$V-$target.vsix"; exit 1; }
+    echo "$listing" | grep "extension/bin/dssslls\$" | grep '^-rwx' > /dev/null || { echo "release-vsix: FAIL — bin/dssslls is not a program in dsssl-$V-$target.vsix"; exit 1; }
   fi
   made=$((made + 1))
 done

@@ -8,8 +8,10 @@
 # program that was just built, so setting the book is one more check of it.
 #
 # What it makes: dazzle-book-<day>-<commit>.pdf, with a checksum beside it.
-# The PDF holds the fonts of the machine it was set on; a release sets it
-# on macOS.
+# The PDF holds the fonts of the machine it was set on, and the script says
+# which: the book's stylesheets ask for Times New Roman, Helvetica and
+# Courier New, and where those are not, the engine takes the Liberation
+# fonts, which have their widths. A release sets it on Linux, in those.
 #
 # Checked: the engine ends with 0 and says no error, and the PDF has at
 # least the pages it had when this was written.
@@ -41,6 +43,10 @@ fi
 pages="$(LC_ALL=C grep -a -o '/Type */Page[^s]' "$W/$NAME" | wc -l | tr -d ' ')"
 [ "$pages" -ge "$PAGES_AT_LEAST" ] || { echo "release-book: FAIL — $pages pages, and it had more than $PAGES_AT_LEAST"; exit 1; }
 [ -s "$W/book.log" ] && { echo "release-book: the engine said:"; head -5 "$W/book.log" | sed 's/^/  /'; }
+# the fonts it is set in: those of this machine, embedded (the name of each
+# behind the six letters of its subset)
+fonts="$(LC_ALL=C grep -a -o '/BaseFont */[A-Za-z0-9+_-]*' "$W/$NAME" | sed 's|^/BaseFont */||; s|^[A-Z]\{6\}+||' | sort -u | tr '\n' ' ')"
+echo "release-book: set in ${fonts:-fonts the file does not name in the clear}"
 cp "$W/$NAME" "$OUT/$NAME"
 ( cd "$OUT" && { command -v sha256sum > /dev/null 2>&1 && sha256sum "$NAME" || shasum -a 256 "$NAME"; } \
     | sed 's/^\([0-9a-f]*\) \*/\1  /' > "$NAME.sha256" )

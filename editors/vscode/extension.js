@@ -23,12 +23,30 @@ function program(context, name, setting) {
   return brought;
 }
 
+// Such a package brings the SGML declaration for XML too, bin/xml.dcl, and
+// it is the one read before an XML document wherever the folder has none:
+// where the settings name no declaration and the document is an .xml file,
+// and where they name an xml.dcl that does not lie in the folder. A
+// declaration of the folder goes before it, and an SGML document gets none.
+function declaration(context, named, document) {
+  const brought = path.join(context.extensionPath, 'bin', 'xml.dcl');
+  if (!fs.existsSync(brought)) return named;
+  if (!named) return /\.xml$/i.test(document || '') ? brought : named;
+  if (path.basename(named).toLowerCase() !== 'xml.dcl') return named;
+  if (path.isAbsolute(named)) return fs.existsSync(named) ? named : brought;
+  const folders = vscode.workspace.workspaceFolders;
+  // without a folder the server has nothing to look from either
+  if (!folders || !folders.length) return brought;
+  return folders.some(folder => fs.existsSync(path.join(folder.uri.fsPath, named))) ? named : brought;
+}
+
 // the settings as the server is told them
 function settings(context) {
   const all = vscode.workspace.getConfiguration('dsssl');
   const told = {};
   for (const key of ['engine', 'document', 'declaration', 'stylesheet', 'catalogs', 'checkOnSave']) told[key] = all.get(key);
   told.engine = program(context, 'dazzle', told.engine);
+  told.declaration = declaration(context, told.declaration, told.document);
   return told;
 }
 

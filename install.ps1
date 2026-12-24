@@ -29,6 +29,13 @@
 #   -NoPath          leave the PATH alone and say the directory           DAZZLE_NO_MODIFY_PATH=1
 #   -Uninstall       remove what this script installed, and its entry
 #                    in your PATH                                         DAZZLE_UNINSTALL=1
+#   -Help            say these options, and do nothing                    DAZZLE_HELP=1
+#
+# -Uninstall takes away the files this script laid into the directory, and
+# the directory if nothing else is in it. Under the directory it lays into
+# without -Prefix it also takes %USERPROFILE%\.cache\dazzle, where the engine
+# keeps the catalog it carries; with -Prefix that is left alone -- it is
+# every dazzle's of this user, not that installation's.
 #
 #   $env:DAZZLE_UNINSTALL = '1'; irm https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.ps1 | iex
 #
@@ -52,8 +59,42 @@ param(
     [string]$Prefix = $env:DAZZLE_PREFIX,
     [string]$From = $env:DAZZLE_INSTALL_BASE,
     [switch]$NoPath,
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [switch]$Help
 )
+
+# what -Help says: it stands here and not only at the head, which a script
+# that came through a pipe has no file to read from
+if ($Help.IsPresent -or $env:DAZZLE_HELP -eq '1') {
+    Write-Host @'
+dazzle installer for Windows -- https://github.com/rschleitzer/dazzle
+
+  irm https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.ps1 | iex
+  powershell -ExecutionPolicy Bypass -File install.ps1 <options>
+
+Puts dazzle, onsgmls and dssslls of a release under %USERPROFILE%\.dazzle
+and its bin directory on your PATH. Nothing is built, no administrator
+rights are asked for, nothing is written outside your profile.
+
+  -Version <tag>   that release (2026-12-24-0123abc), not the newest   DAZZLE_VERSION
+  -Prefix <dir>    another directory than %USERPROFILE%\.dazzle         DAZZLE_PREFIX
+  -From <where>    take the archive from a directory of this machine,
+                   or from another address than GitHub's               DAZZLE_INSTALL_BASE
+  -NoPath          leave the PATH alone and say the directory          DAZZLE_NO_MODIFY_PATH=1
+  -Uninstall       remove what this script installed and its entry in
+                   your PATH; without -Prefix also
+                   %USERPROFILE%\.cache\dazzle, the engine's catalog   DAZZLE_UNINSTALL=1
+  -Help            say this, and do nothing                            DAZZLE_HELP=1
+
+Where the script is piped into iex, an option is said in the environment:
+  $env:DAZZLE_VERSION = '2026-12-24-0123abc'; irm ... | iex
+
+For Windows 10 and newer on x64 and Windows 11 on arm64. The programs are
+not signed; the README says what that means.
+'@
+    if ($MyInvocation.MyCommand.Path) { exit 0 }
+    return
+}
 
 function Install-Dazzle {
     param([string]$Version, [string]$Prefix, [string]$From, [bool]$NoPath, [bool]$Uninstall)
@@ -63,7 +104,8 @@ function Install-Dazzle {
 
     $repository = 'https://github.com/rschleitzer/dazzle'
     $programs = @('dazzle', 'onsgmls', 'dssslls')
-    if (-not $Prefix) { $Prefix = Join-Path $env:USERPROFILE '.dazzle' }
+    $usual = [System.IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.dazzle'))
+    if (-not $Prefix) { $Prefix = $usual }
     $Prefix = [System.IO.Path]::GetFullPath($Prefix)
     $bin = Join-Path $Prefix 'bin'
 
@@ -84,11 +126,17 @@ function Install-Dazzle {
             if ((Test-Path $d) -and -not (Get-ChildItem -Force $d)) { Remove-Item -Force $d }
         }
         if (Test-Path $Prefix) { Say "removed dazzle from $Prefix; what else lies there was left" } else { Say "removed $Prefix" }
-        # what the engine laid out for itself at its first run
+        # what the engine laid out for itself at its first run. It is one
+        # for every dazzle of this user, so it goes with the installation
+        # at the usual place and no other.
         $cache = Join-Path $env:USERPROFILE '.cache\dazzle'
         if (Test-Path $cache) {
-            Remove-Item -Recurse -Force $cache
-            Say "removed $cache, where the engine kept its catalog"
+            if ($Prefix -eq $usual) {
+                Remove-Item -Recurse -Force $cache
+                Say "removed $cache, where the engine kept its catalog"
+            } else {
+                Say "left $cache, the engine's catalog: another dazzle of yours may use it"
+            }
         }
         $entries = @(UserPath)
         if ($entries -contains $bin) {
@@ -230,7 +278,9 @@ function Install-Dazzle {
             Write-Host "    dazzle -t pdf -o out.pdf -d style.dsl `"$dcl`" document.xml"
             Write-Host ""
         }
-        Say "to remove it all again: `$env:DAZZLE_UNINSTALL = '1' and this script once more (as a file: install.ps1 -Uninstall)"
+        Say "to see that the engine is found: dazzle --help  (dazzle -v says its version and then reads a document)"
+        if ($Prefix -eq $usual) { Say "to remove it all again: `$env:DAZZLE_UNINSTALL = '1' and this script once more (as a file: install.ps1 -Uninstall)" }
+        else { Say "to remove it all again: `$env:DAZZLE_UNINSTALL = '1' and `$env:DAZZLE_PREFIX = '$Prefix' and this script once more (as a file: install.ps1 -Prefix '$Prefix' -Uninstall)" }
         return $true
     } finally {
         Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

@@ -41,7 +41,11 @@ README of the repository says under "Install" what that means.
 for and the SGML declaration read before it (for XML `xml.dcl`); with them
 the engine is run when a file is saved, what it says is shown at its places,
 and the element and attribute names of the document type are offered and
-checked. `dsssl.stylesheet` names the main file where a file that is taken
+checked. A package for one system brings `xml.dcl` along, and that one is
+read before a document whose name ends in `.xml` where no declaration is
+named, and where an `xml.dcl` is named that the folder has not -- so an XML
+document needs nothing beside it; a declaration of the folder goes before
+it. `dsssl.stylesheet` names the main file where a file that is taken
 in by another does not find it itself, `dsssl.catalogs` more catalogs.
 
 ## A task

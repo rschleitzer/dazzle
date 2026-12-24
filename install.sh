@@ -18,8 +18,8 @@
 #
 # The programs are handed out for
 #   macOS 26 on Apple silicon, macOS 15 and newer on Intel,
-#   Linux with glibc 2.35 or newer (Debian 12, Ubuntu 22.04 ...) and RHEL 9
-#   with its rebuilds, on x86-64 and arm64.
+#   Linux with glibc 2.34 or newer (RHEL 9, Debian 12, Ubuntu 22.04 ...),
+#   on x86-64 and arm64.
 # On another system, build them: the README says how.
 #
 # Options -- behind `sh -s --` when the script is piped, or in the environment:
@@ -30,6 +30,13 @@
 #                       one you downloaded yourself -- or from another
 #                       address than GitHub's               DAZZLE_INSTALL_BASE
 #   --uninstall         remove what this script installed   DAZZLE_UNINSTALL=1
+#   --help              say these options, and do nothing
+#
+# --uninstall takes away the files this script laid into the directory, and
+# the directory if nothing else is in it. Under the directory it lays into
+# without --prefix it also takes ~/.cache/dazzle, where the engine keeps the
+# catalog it carries; with --prefix that is left alone -- it is every
+# dazzle's of this user, not that installation's.
 #
 #   curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh -s -- --uninstall
 #
@@ -121,7 +128,38 @@ remove_installed() { # <prefix>
   rmdir "$1/bin" 2> /dev/null || true
 }
 
-uninstall() { # <prefix>
+# what --help says: it stands here and not only at the head, which a script
+# that came through a pipe cannot read
+usage() {
+  cat <<'USAGE'
+dazzle installer for macOS and Linux -- https://github.com/rschleitzer/dazzle
+
+  curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh -s -- <options>
+  sh install.sh <options>
+
+Puts dazzle, onsgmls and dssslls of a release under ~/.dazzle and says the
+line that puts ~/.dazzle/bin on your PATH. Nothing is built, no password is
+asked for, nothing is written outside your home directory.
+
+  --version <tag>   that release (2026-12-24-0123abc), not the newest
+  --prefix <dir>    another directory than ~/.dazzle
+  --from <where>    take the archive from a directory of this machine, or
+                    from another address than GitHub's
+  --uninstall       remove what this script installed; without --prefix
+                    also ~/.cache/dazzle, the engine's catalog
+  --help            say this, and do nothing
+
+In the environment: DAZZLE_VERSION, DAZZLE_PREFIX, DAZZLE_INSTALL_BASE,
+DAZZLE_UNINSTALL=1.
+
+For macOS 26 on Apple silicon, macOS 15 and newer on Intel, and Linux with
+glibc 2.34 or newer on x86-64 and arm64. The programs are not signed; the
+README says what that means.
+USAGE
+}
+
+uninstall() { # <prefix> <1 where it is the directory of an installation without --prefix>
   if [ ! -f "$1/VERSION" ] || ! grep -q '^dazzle ' "$1/VERSION" 2> /dev/null; then
     fail "no dazzle is installed in $1 (there is no VERSION file of it there)"
   fi
@@ -133,10 +171,15 @@ uninstall() { # <prefix>
     say "removed dazzle from $1; what else lies there was left"
   fi
   # what the engine laid out for itself at its first run: the catalog and
-  # the DTDs that read a stylesheet
+  # the DTDs that read a stylesheet. It is one for every dazzle of this
+  # user, so it goes with the installation at the usual place and no other.
   if [ -d "$HOME/.cache/dazzle" ]; then
-    rm -rf "$HOME/.cache/dazzle"
-    say "removed $HOME/.cache/dazzle, where the engine kept its catalog"
+    if [ "$2" = 1 ]; then
+      rm -rf "$HOME/.cache/dazzle"
+      say "removed $HOME/.cache/dazzle, where the engine kept its catalog"
+    else
+      say "left $HOME/.cache/dazzle, the engine's catalog: another dazzle of yours may use it"
+    fi
   fi
   say "if a line of your shell's profile puts $1/bin on the PATH, take it out"
 }
@@ -152,16 +195,18 @@ main() {
       --prefix)    [ $# -ge 2 ] || fail "--prefix wants a directory"; prefix="$2"; shift 2 ;;
       --from)      [ $# -ge 2 ] || fail "--from wants a directory or an address"; base="$2"; shift 2 ;;
       --uninstall) remove=1; shift ;;
-      -h|--help)   sed -n '2,/^$/p' "$0" 2> /dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+      -h|--help)   usage; exit 0 ;;
       *) fail "no such option: $1 (--version <tag>, --prefix <dir>, --from <where>, --uninstall)" ;;
     esac
   done
   [ -n "${HOME:-}" ] || fail "HOME is not set"
-  [ -n "$prefix" ] || prefix="$HOME/.dazzle"
+  usual=0
+  [ -n "$prefix" ] || { prefix="$HOME/.dazzle"; usual=1; }
   case "$prefix" in /*) ;; *) prefix="$PWD/$prefix" ;; esac
+  [ "$prefix" = "$HOME/.dazzle" ] && usual=1
 
   if [ "$remove" = 1 ]; then
-    uninstall "$prefix"
+    uninstall "$prefix" "$usual"
     exit 0
   fi
 
@@ -234,7 +279,7 @@ main() {
   case "$said" in
     *version*) ;;
     *) case "$sys" in
-         linux-*) fail "the engine of $archive does not start on this machine. It needs glibc 2.35 or newer, or RHEL 9's (this is: $(ldd --version 2>&1 | head -1)). The README says how to build it." ;;
+         linux-*) fail "the engine of $archive does not start on this machine. It needs glibc 2.34 or newer (this is: $(ldd --version 2>&1 | head -1)). The README says how to build it." ;;
          *)       fail "the engine of $archive does not start on this machine. It is built for macOS 26 on Apple silicon and macOS 15 on Intel (this is: $(sw_vers -productVersion 2> /dev/null || uname -r)). The README says how to build it." ;;
        esac ;;
   esac
@@ -283,7 +328,12 @@ main() {
     say "the SGML declaration for XML lies at $prefix/xml.dcl -- name it before an XML document:"
     printf '\n    dazzle -t pdf -o out.pdf -d style.dsl %s document.xml\n\n' "$prefix/xml.dcl"
   fi
-  say "to remove it all again: sh install.sh --uninstall  (or the line above with \`| sh -s -- --uninstall\`)"
+  say "to see that the engine is found: dazzle --help  (dazzle -v says its version and then reads a document)"
+  if [ "$usual" = 1 ]; then
+    say "to remove it all again: sh install.sh --uninstall  (or the line above with \`| sh -s -- --uninstall\`)"
+  else
+    say "to remove it all again: sh install.sh --prefix \"$prefix\" --uninstall"
+  fi
 }
 
 main "$@"

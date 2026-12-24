@@ -14,10 +14,11 @@
 //      home: the programs lie under .dazzle there, the engine says the
 //      version the archive's VERSION file says, and on Windows the user's
 //      PATH names the directory
-//   2. every command of the first chapter, as the book prints it, with the
+//   2. the commands of the first chapter, as the book prints them, with the
 //      installed dazzle on the PATH and the installed xml.dcl beside the
 //      files: what is written is what the book shows (a PDF: that it is one
-//      and has a page)
+//      and has a page). A command is started without a shell; one that
+//      needs a shell (a pipe, a variable, a quote) is passed over by name
 //   3. onsgmls reads the first document
 //   4. dssslls --knowledge answers as JSON, with the engine's extensions
 //   5. dssslls started as an editor starts it, spoken to over its standard
@@ -26,7 +27,10 @@
 //   6. the file names of Windows and line ends of two characters
 //      (tests/lsp/names.mjs: on Windows with the system's own names, a
 //      drive in every uri, and the engine started through cmd.exe)
-//   7. the script once more, to take it all away: nothing is left
+//   7. the script's help, as a file and through a pipe; a second
+//      installation at another place, taken away again without the first
+//      one's programs or the catalog the engine laid out
+//   8. the script once more, to take it all away: nothing is left
 //
 // On Windows the engine ends its lines with two characters and may name
 // itself with its file's extension; both are taken out before a text is
@@ -108,13 +112,28 @@ try {
   const first = join(scratch, 'first-run');
   mkdirSync(first, { recursive: true });
   const inputs = readdirSync(example).filter(n => n !== 'expected');
-  for (const n of inputs) cpSync(join(example, n), join(first, n));
+  for (const n of inputs) cpSync(join(example, n), join(first, n), { recursive: true });
   cpSync(join(prefix, 'xml.dcl'), join(first, 'xml.dcl'));
+  // The commands are the book's, and the book may come to write one that
+  // needs a shell -- a pipe, a variable, a quoted blank, a second command.
+  // Here a command is started WITHOUT a shell, the same way on six systems:
+  // one that is a program of the release and plain words is run, any other
+  // is passed over by name, with what it would have written.
   const commands = inputs.filter(n => n.endsWith('.cmd')).sort();
+  const passed = [], unasked = new Set();
+  let started = 0;
   for (const command of commands) {
     const base = command.slice(0, -4);
-    const [name, ...args] = readFileSync(join(example, command), 'utf8').trim().split(/\s+/);
-    run = spawnSync(name, args, { cwd: first, env: environment(bin) });
+    const line = readFileSync(join(example, command), 'utf8').trim();
+    const [name, ...args] = line.split(/\s+/);
+    if (!['dazzle', 'onsgmls', 'dssslls'].includes(name) || /[^A-Za-z0-9_.,:=+\/@%\s-]/.test(line)) {
+      passed.push(command);
+      for (const word of [base + '.out', base + '.err', ...line.split(/[^A-Za-z0-9_.-]+/)]) unasked.add(word);
+      continue;
+    }
+    started++;
+    // nothing to read: a program that goes on to its standard input ends
+    run = spawnSync(name, args, { cwd: first, env: environment(bin), input: '' });
     if (run.error) { check(`${command} starts`, false, run.error.message); continue; }
     if (run.stdout.length) writeFileSync(join(first, base + '.out'), run.stdout);
     if (run.stderr.length) writeFileSync(join(first, base + '.err'), run.stderr);
@@ -131,8 +150,11 @@ try {
       check(`${n} is as the book shows it`, got === readFileSync(join(example, 'expected', n), 'utf8'), got.slice(0, 900));
     }
   }
-  for (const n of expected) check(`${n} was written`, made.includes(n), made);
+  for (const n of expected) if (!unasked.has(n)) check(`${n} was written`, made.includes(n), made);
   check('the PDF of the first chapter was written', made.includes('hello.pdf'), made);
+  check('the first document of the book was set as the book shows it', made.includes('hello.fot') && expected.includes('hello.fot'), made);
+  check('four commands of the first chapter or more are started as they stand', started >= 4, [started, passed]);
+  if (passed.length) console.log(`release-proof: passed over, for they need a shell: ${passed.join(' ')}`);
 
   // ---- 3. the parser ----------------------------------------------------------------------------
   run = spawnSync('onsgmls', ['xml.dcl', 'hello.xml'], { cwd: first, env: environment(bin) });
@@ -185,8 +207,26 @@ try {
     { env: environment(bin), encoding: 'utf8' });
   check('the language server with the file names of Windows', run.status === 0, (run.stdout || '') + (run.stderr || ''));
   if (run.status === 0) console.log(run.stdout.trim());
+  // ---- 7. the script's help, and a second installation ---------------------------------------
+  // as a file, and as the one line of the README runs it: through a pipe,
+  // where there is no file to read a help from
+  run = installer(windows ? '-Help' : '--help');
+  check('the script says its options', run.status === 0 && run.stdout.includes(windows ? '-Uninstall' : '--uninstall') && run.stdout.includes(windows ? '-Prefix' : '--prefix'), [run.status, run.stdout, run.stderr]);
+  run = windows
+    ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `Get-Content -Raw '${join(root, 'install.ps1').replace(/'/g, "''")}' | Invoke-Expression`], { env: { ...environment(), DAZZLE_HELP: '1' }, encoding: 'utf8' })
+    : spawnSync('sh', ['-s', '--', '--help'], { env: environment(), input: readFileSync(join(root, 'install.sh')), encoding: 'utf8' });
+  check('... through a pipe too, and installs nothing then', run.status === 0 && run.stdout.includes(windows ? '-Uninstall' : '--uninstall') && !run.stdout.includes('dazzle-install:'), [run.status, run.stdout, run.stderr]);
+  // a second one at another place, taken away again: the first keeps the
+  // catalog the engine laid out for itself
+  const other = join(scratch, 'other place');
+  run = installer(windows ? '-From' : '--from', resolve(from), windows ? '-Prefix' : '--prefix', other, ...(windows ? ['-NoPath'] : []));
+  check('a second installation goes where it is told to', run.status === 0 && existsSync(join(other, 'bin', 'dazzle' + exe)), [run.status, run.stdout, run.stderr]);
+  check('the engine has laid out its catalog under the home directory', existsSync(join(home, '.cache', 'dazzle')), existsSync(join(home, '.cache')) && readdirSync(join(home, '.cache')));
+  run = installer(windows ? '-Uninstall' : '--uninstall', windows ? '-Prefix' : '--prefix', other);
+  check('... and is taken away without the first one\'s catalog or programs', run.status === 0 && !existsSync(other) && existsSync(join(home, '.cache', 'dazzle')) && existsSync(join(bin, 'dazzle' + exe)), [run.status, run.stdout, run.stderr]);
+  if (windows) check('... and the user\'s PATH still names the first', user_path().includes(bin), user_path());
 } finally {
-  // ---- 7. and away again ---------------------------------------------------------------------------
+  // ---- 8. and away again ---------------------------------------------------------------------------
   run = installer(windows ? '-Uninstall' : '--uninstall');
   const removed = (run.stdout || '') + (run.stderr || '');
   check('the script takes it all away again', run.status === 0 && !existsSync(prefix) && !existsSync(join(home, '.cache', 'dazzle')), [removed, existsSync(prefix) && readdirSync(prefix)]);
