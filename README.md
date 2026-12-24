@@ -669,7 +669,7 @@ procedures, the units, what the option `-2` adds), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
-none -- on the 344 stylesheets of the book's examples, held against what the
+none -- on the 353 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
 the largest file answered with that file's problems in 12 ms, measured on
@@ -731,7 +731,7 @@ the DocBook print stylesheets are read and judged in 33 ms, and a key in
 their largest file is answered with that file's problems in 12 ms -- half
 again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
 what `tests/lsp/run.sh` asks the program: every feature, the hand that
-types, the 344 stylesheets against the engine's verdicts.
+types, the 353 stylesheets against the engine's verdicts.
 
 Not here, in a page: the engine's own verdict, and the PDF and the flow
 object tree written by command -- a page's engine is the page's to ask.
@@ -780,7 +780,15 @@ it is: groves, the processing model, the flow object classes the PDF
 backend sets, paragraphs and line breaking, page sequences, fonts, tables,
 numbering and cross references, graphics, organising a stylesheet, and the
 page description -- with small stylesheets of its own, not with those of
-DocBook. The third is transformation and code generation: the backend that
+DocBook. The third is transformation and code generation. It begins with a
+tutorial of its own, three chapters that build a code generator in steps
+that are each run: what is to be generated written by hand first, with two
+instances that differ, as the reference; the model read off it and its
+metamodel, a document type, a declaration at a time; the generator from a
+stylesheet that does nothing to the files of the reference pasted in as
+templates and cut open where something varies, generated and compared after
+every cut; and the first extensions of the model, a relationship between
+two records among them, with the mistakes they bring. Then: the backend that
 writes text, files and directories, models in XML with a document type and
 a stylesheet that checks them, a generator that writes TypeScript and SQL
 from one model -- names converted with a declared language, values escaped

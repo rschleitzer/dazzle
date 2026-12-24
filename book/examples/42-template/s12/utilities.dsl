@@ -1,0 +1,24 @@
+(declare-flow-object-class entity
+  "UNREGISTERED::James Clark//Flow Object Class::entity")
+(declare-flow-object-class formatting-instruction
+  "UNREGISTERED::James Clark//Flow Object Class::formatting-instruction")
+
+(define (create-file filename content)
+  (make entity
+    system-id: filename
+    (make formatting-instruction
+      data: content)))
+
+(define (name-of node)
+  (attribute-string "name" node))
+
+(define (type-of node)
+  (attribute-string "type" node))
+
+(define (apply-to-fields proc)
+  (apply
+    string-append
+    (map
+      proc
+      (node-list->list
+        (children (current-node))))))

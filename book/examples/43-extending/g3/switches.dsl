@@ -1,0 +1,3 @@
+(define generated-extension
+  ".generated"
+)

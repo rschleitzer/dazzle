@@ -83,6 +83,25 @@ PARTS = [
    way from a point on the page to a character of the document, and back."""),
  ]),
  ('transformation', 'Transformation and Code Generation', [
+  ('prototype', 'A Prototype, a Model and a Metamodel',
+   """The first of three chapters that build a code generator from nothing, in steps that are each
+   run. What is to be generated is written by hand first, with two instances that differ: the
+   reference the generator will be held against. From it the chapter reads off what varies, writes
+   that down as a model in XML, and develops the model's metamodel, a document type, one declaration
+   at a time, with the parser saying after each what is still missing."""),
+  ('template', 'From a Template to a Generator',
+   """The generator itself, from a stylesheet that does nothing to one that writes every file of the
+   reference. Each file enters it whole, as one string, and is cut open where something varies; a part
+   that repeats is cut out, named, called for each node and brought back to its place as a
+   <code>lambda</code> expression. After every step the generator is run and what it wrote is
+   compared with the reference. The chapter meets quotation marks, backslashes and markup in a
+   template, and ends with the generator writing the real files."""),
+  ('extending', 'Extending the Model',
+   """The first changes to a generator that works: new types, declared as an enumeration with a
+   default, and a relationship between two records, written by hand in the reference first and then
+   declared with <code>ID</code> and <code>IDREF</code>. The chapter shows the mistakes such changes
+   bring, a type of the model that is no type of the target, a loop that runs over a new element, a
+   filter that swallows what another file needed, and mends each in the generator."""),
   ('transform-backend', 'The Transformation Backend',
    """The reference for what the tutorial's last chapter introduced: the flow object classes of the
    backend chosen with <option>-t sgml</option> and <option>-t xml</option>, each with all its
