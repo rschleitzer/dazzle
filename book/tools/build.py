@@ -3,6 +3,7 @@
 chapters/<name>.xml, with every @@directive@@ replaced by what the
 example files and the recorded outputs hold."""
 import re, sys, os, glob
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(S, 'examples')
 OUT = os.path.join(S, 'chapters')
@@ -128,6 +129,10 @@ def directive(m):
         i = text.index(head) + len(head)
         m = re.search(r"\((?:root|element\s+\S+)\s*\(try\b", text)
         return esc(text[i:m.start()].strip('\n'))
+    if kind == 'ref':
+        # a table or a number of the appendices of reference: XML as it stands
+        import reference
+        return reference.ref(arg)
     raise SystemExit('unknown directive ' + kind)
 
 names = sys.argv[1:] or [os.path.basename(p)[:-4] for p in sorted(glob.glob(S + '/src/*.xml'))]

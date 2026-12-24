@@ -1,0 +1,1 @@
+dazzle -t tex -o backend.tex -d backend.dsl xml.dcl quay.xml && tr -d '%\n' < backend.tex | grep -o '\\def\\[A-Za-z]*{[0-9a-z.\\@]*}\|\\PageFloat\|\\endPageFloat' | sed -n '/PageNColumns{2}/,$p' | grep 'Page\|TwoSide\|Heading'

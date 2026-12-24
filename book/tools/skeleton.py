@@ -150,6 +150,11 @@ PARTS = [
    add, such as the format of page numbers and the level of a heading; and the declarations for
    characters and languages. Each entry gives the public identifier by which the extension is declared
    in a stylesheet."""),
+  ('language-server', 'Writing Stylesheets in an Editor',
+   """dazzle comes with a language server for DSSSL, a program an editor starts and asks while a
+   stylesheet is written. This chapter says what it reports as one types, what it completes, where it
+   goes from a name, what it renames and indents, how it is told which document a stylesheet is for,
+   and how an editor other than the one it has an extension for is set up to use it."""),
   ('browser', 'The Engine in a Web Page',
    """dazzle and its parser also run in a web browser, compiled to WebAssembly, on files that are
    held in the memory of the page. This chapter describes the two pages that come with dazzle, how

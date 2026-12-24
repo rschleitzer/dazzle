@@ -4,15 +4,23 @@
 #
 #   book/examples/run.sh [--record] [directory ...]
 #
-#   DAZZLE    the engine (default: the dazzle on the PATH)
-#   XML_DCL   the SGML declaration for XML (default: upstream/pubtext/xml.dcl
-#             of this repository)
+#   DAZZLE      the engine (default: the dazzle on the PATH)
+#   XML_DCL     the SGML declaration for XML (default: upstream/pubtext/xml.dcl
+#               of this repository)
+#   DSSSLLS     the language server (default: the dssslls on the PATH)
+#   DAZZLE_WEB  a directory with the programs built for a web page (what
+#               web/build.sh dazzle, dssslls and onsgmls write into one
+#               directory); the commands find it under that name
 #
 # A directory holds the examples of one chapter:
 #
 #   name.cmd         one command line, as the book prints it; it is run by
 #                    the shell in a scratch copy of the directory, with
 #                    xml.dcl laid beside the files and dazzle on the PATH
+#   needs            optional: what the directory needs beyond the engine,
+#                    a word a line -- dssslls, node, python3, web (DAZZLE_WEB
+#                    and node). A directory whose need is not met is skipped
+#                    by name
 #   expected/        what the commands of the directory leave behind:
 #     name.out       what name.cmd wrote to the standard output (no file:
 #                    nothing)
@@ -42,7 +50,25 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin"
 ln -s "$(cd "$(dirname "$DAZZLE")" && pwd)/$(basename "$DAZZLE")" "$WORK/bin/dazzle"
+DSSSLLS="${DSSSLLS:-$(command -v dssslls || true)}"
+if [ -n "$DSSSLLS" ] && [ -x "$DSSSLLS" ]; then
+  ln -s "$(cd "$(dirname "$DSSSLLS")" && pwd)/$(basename "$DSSSLLS")" "$WORK/bin/dssslls"
+else
+  DSSSLLS=
+fi
 export PATH="$WORK/bin:$PATH"
+export DAZZLE_WEB="${DAZZLE_WEB:-}"
+
+# met <word>: is what a directory needs there?
+met() {
+  case "$1" in
+    dssslls) [ -n "$DSSSLLS" ] ;;
+    node)    command -v node > /dev/null ;;
+    python3) command -v python3 > /dev/null ;;
+    web)     [ -n "$DAZZLE_WEB" ] && [ -f "$DAZZLE_WEB/engine.wasm" ] && command -v node > /dev/null ;;
+    *)       false ;;
+  esac
+}
 
 if [ $# -gt 0 ]; then
   DIRS=("$@")
@@ -51,11 +77,21 @@ else
   for d in "$HERE"/*/; do DIRS+=("$(basename "$d")"); done
 fi
 
-failed=0; ran=0
+failed=0; ran=0; skipped=
 for name in "${DIRS[@]}"; do
   name="${name%/}"
   src="$HERE/$name"
   [ -d "$src" ] || { echo "examples: no directory $name" >&2; exit 2; }
+  lack=
+  if [ -f "$src/needs" ]; then
+    while IFS= read -r word; do
+      [ -n "$word" ] || continue
+      met "$word" || lack="$lack $word"
+    done < "$src/needs"
+  fi
+  if [ -n "$lack" ]; then
+    echo "$name: SKIPPED (no$lack)"; skipped="$skipped $name"; continue
+  fi
   run="$WORK/$name"
   mkdir "$run"
   # the files of the example, without what is expected of it
@@ -108,7 +144,7 @@ done
 
 [ -n "$RECORD" ] && exit 0
 if [ $failed = 0 ]; then
-  echo "examples: $ran commands, all as the book shows them"
+  echo "examples: $ran commands, all as the book shows them${skipped:+; skipped:$skipped}"
 else
   echo "examples: FAIL ($failed directories)"; exit 1
 fi

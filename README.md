@@ -542,7 +542,7 @@ of a specification), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
-none -- on the 218 stylesheets of the book's examples, held against what the
+none -- on the 328 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 16 ms, and a key in
 the largest file answered with that file's problems in 8 ms, measured on
@@ -604,7 +604,7 @@ the DocBook print stylesheets are read and judged in 33 ms, and a key in
 their largest file is answered with that file's problems in 12 ms -- half
 again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
 what `tests/lsp/run.sh` asks the program: every feature, the hand that
-types, the 218 stylesheets against the engine's verdicts.
+types, the 328 stylesheets against the engine's verdicts.
 
 Not here, in a page: the engine's own verdict, and the PDF and the flow
 object tree written by command -- a page's engine is the page's to ask.
@@ -642,8 +642,8 @@ suite whose tool is missing is skipped by name.
 ## The book
 
 `book/` is The dazzle Book, a first draft, written in DocBook 5.0:
-`dazzle-book.xml` and a file for each chapter. Three of its parts are
-written. The first is a tutorial that assumes no Scheme -- a first run,
+`dazzle-book.xml` and a file for each chapter. Its four parts and its
+appendices are written. The first is a tutorial that assumes no Scheme -- a first run,
 expressions, names and procedures, decisions, lists and recursion,
 quantities, the document as a tree, construction rules, characteristics and
 inheritance, sosofos as values, modes, a complete stylesheet, a first
@@ -659,17 +659,30 @@ a stylesheet that checks them, a generator that writes TypeScript and SQL
 from one model -- names converted with a declared language, values escaped
 for each target, the generator in several specifications, tested against
 approved files and measured on large models --, and the cases in which
-DSSSL is the wrong tool for it. The reference and the appendices are an
-outline, a paragraph a chapter.
+DSSSL is the wrong tool for it. The fourth is the reference: the command
+line with the parser's catalogs and the environment, stylesheets as SGML
+documents, the backends one by one, the engine against the standard clause
+by clause, what it has beyond the standard, writing stylesheets with the
+language server in an editor, and the engine in a web page. The appendices
+list the forms, the procedures, the flow object classes and the
+characteristics -- made by a script from what the engine itself says of its
+language (`dssslls --knowledge`), not written by hand --, the messages one
+meets with what each means, how the programs are built and tested, and where
+they come from.
 
 Every command these parts show lies under `book/examples/` with what the
 engine gave, and `book/examples/run.sh` runs them all again and compares
 (`DAZZLE=<engine>`; the SGML declaration for XML is taken from
-`upstream/pubtext/xml.dcl`). The chapters that are written are made from
-`book/src/` by `book/tools/build.py`, which takes every listing from those
-files -- a listing is changed there, not in `book/chapters/`; the outline
-is written by `book/tools/skeleton.py`, which leaves a chapter that has a
-file in `book/src/` alone. Not here: the document type and the stylesheets
+`upstream/pubtext/xml.dcl`; `DSSSLLS=<language server>` and
+`DAZZLE_WEB=<directory of the programs built for a page>` for the examples
+that need them -- a directory of examples says in a file `needs` what it
+needs beyond the engine, and is skipped by name where that is not there).
+The chapters are made from `book/src/` by `book/tools/build.py`, which
+takes every listing from those files -- a listing is changed there, not in
+`book/chapters/` -- and the tables of the reference appendices from what
+`dssslls --knowledge` wrote (`book/tools/reference.py`, with a line of
+description for each name in `book/src/lines.txt`); the master file is
+written by `book/tools/skeleton.py`. Not here: the document type and the stylesheets
 the book is set with, which are laid beside it by hand.
 
 ## License

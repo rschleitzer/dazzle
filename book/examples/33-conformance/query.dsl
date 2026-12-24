@@ -1,0 +1,50 @@
+<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN">
+
+;; The workbench: (try ...) reports the value of each of its arguments.
+(define debug
+  (external-procedure "UNREGISTERED::James Clark//Procedure::debug"))
+(define (try #!rest values)
+  (let loop ((rest values))
+    (if (null? rest)
+        (empty-sosofo)
+        (let ((shown (debug (car rest))))
+          (loop (cdr rest))))))
+
+;; The sample document, by hand.
+(define (doc)   (node-property 'document-element (current-node)))
+(define (sec1)  (node-list-first (select-elements (children (doc)) "sec")))
+(define (p1)    (node-list-first (select-elements (children (sec1)) "p")))
+(define (class node) (node-property 'class-name node))
+(define (classes nl) (map class (node-list->list nl)))
+(define (names nl) (map gi (node-list->list nl)))
+
+(root
+  (try
+    (names (children (doc)))
+    (names (ancestors (p1)))
+    (names (follow (p1)))
+    (names (select-elements (descendants (doc)) '(sec p)))
+    (names (select-elements (descendants (doc)) '(p (kind "note"))))
+    (match-element? '(sec p) (p1))
+    (gi (element-with-id "two"))
+    (child-number (p1))
+    (element-number (p1))
+    (ancestor-child-number "sec" (p1))
+    (hierarchical-number-recursive "sec" (p1))
+    (element-number-list '("sec" "p") (p1))
+    (first-sibling? (p1))
+    (absolute-first-sibling? (p1))
+    (have-ancestor? '("doc" "sec") (p1))
+    (attribute-string "kind" (p1))
+    (inherited-attribute-string "lang" (p1))
+    (inherited-element-attribute-string "sec" "id" (p1))
+    (entity-system-id "logo")
+    (entity-type "logo")
+    (entity-notation "logo")
+    (entity-text "motto")
+    (notation-system-id "gif")
+    (names (node-list-reverse (children (doc))))
+    (names (node-list-difference (children (doc)) (sec1)))
+    (names (sort-in-tree-order (node-list (p1) (sec1))))
+    (names (select-by-class (children (p1)) 'element))
+    (names (select-by-null-property (children (doc)) 'id))))
