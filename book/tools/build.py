@@ -177,7 +177,6 @@ for name in names:
     t = re.sub(r'@@(?!ref )(\w+) ([^@]+)@@', directive, t)
     t = index.indexed(name, t, sees_here=(name == FIRST))
     t = re.sub(r'@@(\w+) ([^@]+)@@', directive, t)
-    t = index.thinned(t)
     open(f'{OUT}/{name}.xml', 'w').write(t)
     words = len(re.sub(r'<[^>]+>', ' ', t).split())
     print(name, words, 'words')

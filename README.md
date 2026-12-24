@@ -1089,10 +1089,13 @@ list the forms, the procedures, the flow object classes and the
 characteristics, of the standard and of the extensions with the backends
 that bind each -- made by a script from what the engine itself says of its
 language (`dssslls --knowledge`), not written by hand --, the messages one
-meets with what each means, how the programs are built and tested, and where
-they come from. It has a title page, footnotes at the foot of the page, and
-an index of some two thousand terms: every name of the language and every
-option where a section speaks of it, and the terms the chapters introduce.
+meets with what each means, how the programs are installed, built and
+tested and how a release of them is made, and where they come from. It has
+a title page, footnotes at the foot of the page, its pages counted i, ii
+before the text and from 1 through the chapters, and an index in two
+columns of some two thousand terms: every name of the language and every
+option where a section speaks of it, and the terms the chapters introduce,
+a page named once for each.
 
 Every command these parts show lies under `book/examples/` with what the
 engine gave, and `book/examples/run.sh` runs them all again and compares

@@ -11,6 +11,8 @@
 #   DAZZLE_WEB  a directory with the programs built for a web page (what
 #               web/build.sh dazzle, dssslls and onsgmls write into one
 #               directory); the commands find it under that name
+#   INSTALL_SH  the installation script (default: install.sh of this
+#               repository)
 #
 # A directory holds the examples of one chapter:
 #
@@ -19,8 +21,9 @@
 #                    xml.dcl laid beside the files and dazzle on the PATH
 #   needs            optional: what the directory needs beyond the engine,
 #                    a word a line -- dssslls, node, python3, web (DAZZLE_WEB
-#                    and node). A directory whose need is not met is skipped
-#                    by name
+#                    and node), install (the installation script, which is
+#                    then laid beside the files as install.sh). A directory
+#                    whose need is not met is skipped by name
 #   expected/        what the commands of the directory leave behind:
 #     name.out       what name.cmd wrote to the standard output (no file:
 #                    nothing)
@@ -58,6 +61,7 @@ else
 fi
 export PATH="$WORK/bin:$PATH"
 export DAZZLE_WEB="${DAZZLE_WEB:-}"
+INSTALL_SH="${INSTALL_SH:-$HERE/../../install.sh}"
 
 # met <word>: is what a directory needs there?
 met() {
@@ -66,6 +70,7 @@ met() {
     node)    command -v node > /dev/null ;;
     python3) command -v python3 > /dev/null ;;
     web)     [ -n "$DAZZLE_WEB" ] && [ -f "$DAZZLE_WEB/engine.wasm" ] && command -v node > /dev/null ;;
+    install) [ -f "$INSTALL_SH" ] ;;
     *)       false ;;
   esac
 }
@@ -100,6 +105,10 @@ for name in "${DIRS[@]}"; do
     mkdir -p "$run/$(dirname "$f")"; cp "$src/$f" "$run/$f"
   done < "$WORK/inputs"
   cp "$XML_DCL" "$run/xml.dcl"
+  given='xml\.dcl'
+  if [ -f "$src/needs" ] && grep -q -x install "$src/needs"; then
+    cp "$INSTALL_SH" "$run/install.sh"; given='xml\.dcl\|install\.sh'
+  fi
   for cmd in "$src"/*.cmd; do
     [ -f "$cmd" ] || continue
     base="$(basename "$cmd" .cmd)"
@@ -109,7 +118,7 @@ for name in "${DIRS[@]}"; do
     ran=$((ran + 1))
   done
   # what the commands left behind: every file that was not there before
-  ( cd "$run" && find . -type f | sed 's|^\./||' | sort ) | grep -v -x 'xml\.dcl' | comm -23 - "$WORK/inputs" > "$WORK/made"
+  ( cd "$run" && find . -type f | sed 's|^\./||' | sort ) | grep -v -x "$given" | comm -23 - "$WORK/inputs" > "$WORK/made"
   if [ -n "$RECORD" ]; then
     rm -rf "$src/expected"
     while IFS= read -r f; do

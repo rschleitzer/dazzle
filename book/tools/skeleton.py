@@ -195,8 +195,9 @@ APPENDICES = [
    """The messages of the parser and of the engine that a stylesheet writer meets most often, each
    with what it means and what usually causes it, beginning with the ones the tutorial ran into on
    purpose."""),
-  ('appendix-building', 'Building and Testing dazzle',
-   """How dazzle is built from its sources with the Scaly tools, for the command line and for the
+  ('appendix-building', 'Installing, Building and Testing dazzle',
+   """What a release of dazzle holds and how it is installed without building anything; how dazzle
+   is built from its sources with the Scaly tools, for the command line and for the
    browser, and how its test suites are run: the comparison of every backend's output with that of the
    C++ original, the corpus of SGML documents for the parser, and the suites of the PDF backend. The
    examples of this book are one more suite, and the appendix says how to run them."""),

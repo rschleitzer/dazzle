@@ -119,38 +119,6 @@ TOKEN = re.compile(
 
 SEEN = {'sections': set(), 'first': set()}
 
-# A page of the book holds some three thousand characters. Of two terms
-# filed alike that stand less than that apart one goes: the index would say
-# one page twice (the stylesheet cannot look at the number of a page). The
-# one that stays is the place to read first, else the earlier.
-NEAR = 3000
-
-TERM = re.compile(r'<indexterm( significance="preferred")?><primary[^>]*>(.*?)</primary>'
-                  r'(?:<secondary>(.*?)</secondary>)?</indexterm>', re.S)
-
-def thinned(t):
-    """The chapter without the terms that would say a page again."""
-    found, at, length = [], 0, 0
-    for m in TERM.finditer(t):
-        length += len(re.sub(r'<[^>]+>', '', t[at:m.start()])); at = m.end()
-        key = (re.sub(r'<[^>]+>', '', m.group(2)), m.group(3))
-        found.append([m, key, bool(m.group(1)), length, True])
-    by_key = {}
-    for f in found: by_key.setdefault(f[1], []).append(f)
-    for same in by_key.values():
-        # the preferred ones first decide, then the others in their order
-        for f in sorted(same, key=lambda f: (not f[2], f[3])):
-            if any(g is not f and g[4] and abs(g[3] - f[3]) < NEAR and
-                   (g[2], -g[3]) > (f[2], -f[3]) for g in same):
-                f[4] = False
-    out, at = [], 0
-    for m, key, preferred, where, stays in found:
-        out.append(t[at:m.start()])
-        if stays: out.append(m.group(0))
-        at = m.end()
-    out.append(t[at:])
-    return ''.join(out)
-
 def indexed(chapter, t, sees_here=False):
     """The chapter with its index terms."""
     plain, characteristics, first, sections, sees = load()
