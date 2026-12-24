@@ -19,7 +19,8 @@
 //    phrase of one, beside text joined to it, where a rule takes the white
 //    space off, in lines kept as they are, in a cell: after every one the
 //    pages the session holds are the pages a run of the whole document as
-//    it is then sets, every one, with their origins; a key that cannot be
+//    it is then sets, every one, with their origins and the rules that
+//    made their lines, their marks and their runs; a key that cannot be
 //    set from what is kept says so and changes nothing; and all of it with
 //    every released page overwritten (SCALY_POISON);
 //  - a key in the title leaves the foot of the pages, which the stylesheet
@@ -214,6 +215,11 @@ async function keys(count, more, what) {
   await set();
   let first = await other();
   if (!first || first.length > 0) { fail(`${what}: the pages apart are not those of a whole run (${first})`); return null; }
+  // (what is held against the whole run includes the rules: every page says by which its lines and marks were made)
+  for (const bytes of session.pages) {
+    const page = JSON.parse(decoder.decode(bytes));
+    if (!(page.rules?.length > 0 && page.taken?.length > 0 && page.by?.[0].length === page.lines.length && page.by[1].length === page.marks.length)) { fail(`${what}: a page of the session does not say the rules that made it`); break; }
+  }
   const typeable = document.elements.filter(e => e.runs.some(r => r.text.length > 0));
   const done = { keys: 0, kept: 0, whole: 0, pages: 0, title: 0, by: {} };
   for (let k = 0; k < count; k++) {

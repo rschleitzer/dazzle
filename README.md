@@ -129,7 +129,29 @@ top of the cell. A page with footnotes at its foot says which of its lines
 and marks are a footnote's, part by part, with the element each footnote was
 made under, and in which line and where in it each footnote is called:
 those lines stand behind the text of the page, and the document has their
-text before what follows that place. The pages themselves are the same with and without it; the
+text before what follows that place. And a page says which construction
+rule of the stylesheet made each of its lines and marks, and of a run in a
+line where an element there was set by a rule of its own: the file the rule
+is written in, the line and the character in it as the Language Server
+Protocol counts them — the place the engine's messages name for the rule —,
+the mode the rule is of, and whether it is the rule of an element, a
+`default` rule, the rule of an `id`, the `root` rule, or none: no rule
+matched and the children were processed. Where a mode has no rule for a
+node and goes on with those of the initial one, the mode the node was
+processed in is named besides. With every rule goes the one it was come to
+from — the rule of the element around, the rule that asked for the node by
+`process-node-list` or `with-mode`, the rule that went on to it by
+`next-match` — and so up to the root: the chain of rules that led to that
+part of the page. A line says the rule that made its paragraph, or, of a
+paragraph filled with an element processed in a mode, the rule taken for
+that element there (a heading: the rule of the mode, come to from the rule
+of the section); a mark the rule taken for its element in the initial mode,
+and where none was taken — the cell made by the rule of its row — the rule
+that made the paragraph. A page names its rules itself, by numbers of its
+own, so that a page set again without the others is the same text when it
+is the same page; and a session says behind a key and behind a change the
+rules a run of the whole document says. (The engine has no `query` rules to
+name.) The pages themselves are the same with and without it; the
 format is described at `write_canvas` in
 `packages/dazzle/*/dazzle/PdfFOTBuilder.scaly`.
 

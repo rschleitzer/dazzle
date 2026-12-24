@@ -10,7 +10,23 @@
 //
 // Checked for every document:
 //  - the pages are the same with and without: --origins only adds "lines"
-//    and "marks", and "notes" on a page with footnotes at its foot;
+//    and "marks", "notes" on a page with footnotes at its foot, and which
+//    rule made each of them ("by", "rules" and "taken" of a page);
+//  - which rule: every line and every mark of a page says one, and a run
+//    says its own where that is another than its line's; what they say is
+//    an entry of the page's "taken", which names a rule of the page and
+//    the entry it was come to from, one said before it; a page says the
+//    rules it names and no other, each once; a rule is written in a file
+//    that is there, at a place of it where that kind of rule begins; a
+//    line of a paragraph made in a mode says a rule taken in a mode; in
+//    `rules`
+//    (origins/rules.sgml, every way a rule comes to set something, once)
+//    each part of the page says the rule its stylesheet has for it and
+//    the rules that one was come to from: a root rule, a rule in a mode
+//    asked for by another, a mode that goes on with the rules of the
+//    initial one, the rule of an ID, a rule that goes on to the next one
+//    (next-match), a default rule, a cell whose paragraph the rule of its
+//    row made, and an element no rule matches;
 //  - a line has a height, and its placement path lies in it;
 //  - a run lies in its line and not before the run before it (the text
 //    of a formula is in none: the formula is one run of no characters); one that a
@@ -65,6 +81,7 @@ if (!work) {
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [fixtures, 'footnotes', ''], [origins, 'all', ''], [origins, 'cells', ''],
+  [origins, 'rules', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -85,6 +102,8 @@ let moded_lines = 0;
 let said_how = 0, slanted = 0;
 // the parts of footnotes at the foot of pages, and the footnotes that have more than one
 let note_parts = 0, parted = 0;
+// the rules said, how often one was come to in another way, and the runs that say a rule of their own
+let rules_said = 0, taken_said = 0, runs_by = 0;
 for (const [dir, name, fonts] of DOCUMENTS) {
   const plain_path = join(work, name + '.json'), with_path = join(work, name + '.origins.json');
   run(dir, fonts, ['-t', 'canvas', '-o', plain_path, '-d', name + '.dsl', name + '.sgml']);
@@ -108,8 +127,156 @@ for (const [dir, name, fonts] of DOCUMENTS) {
     delete page.notes;
     if (page.calls !== undefined && (name !== 'footnotes' || !Array.isArray(page.calls) || page.calls.length === 0)) fail(`${name}: a page says ${JSON.stringify(page.calls)} of footnotes called`);
     delete page.calls;
+    if (!Array.isArray(page.by) || page.by.length !== 3 || !Array.isArray(page.rules) || !Array.isArray(page.taken)) fail(`${name}: a page without "by", "rules" or "taken"`);
+    delete page.by;
+    delete page.rules;
+    delete page.taken;
   }
+  if (plain.pages.some(page => page.by !== undefined || page.rules !== undefined || page.taken !== undefined)) fail(`${name}: rules are said without --origins`);
   if (JSON.stringify(stripped) !== JSON.stringify(plain)) fail(`${name}: the pages differ with --origins`);
+
+  // ---- which rule made what ----
+  // a rule: [file, line, character, mode, kind] and, where the node was
+  // processed in a mode that has no rule for it, that mode; written where
+  // it says -- the word there is what begins a rule of its kind
+  const texts = new Map();
+  const word_at = rule => {
+    if (!texts.has(rule[0])) texts.set(rule[0], existsSync(join(dir, rule[0])) ? readFileSync(join(dir, rule[0]), 'utf8').split('\n') : null);
+    const lines = texts.get(rule[0]);
+    return lines && lines[rule[1]] !== undefined ? (/^\(?[^\s()]*/.exec(lines[rule[1]].slice(rule[2])) ?? [''])[0] : null;
+  };
+  const KINDS = ['element', 'default', 'id', 'root', 'none'];
+  const moded_rule = rule => rule && (rule[3] !== '' || rule.length > 5);
+  const check_rules = (page, at) => {
+    const seen_rules = new Set();
+    page.rules.forEach((rule, r) => {
+      const [file, line, character, mode, kind, within] = rule;
+      rules_said++;
+      if (!(rule.length === 5 || (rule.length === 6 && typeof within === 'string' && within !== '' && mode === '')) || typeof file !== 'string' || !Number.isInteger(line) || !Number.isInteger(character) || typeof mode !== 'string' || !KINDS.includes(kind))
+        { fail(`${at}: rule ${r} is ${JSON.stringify(rule)}`); return; }
+      if (seen_rules.has(JSON.stringify(rule))) fail(`${at}: the rule ${JSON.stringify(rule)} is said twice`);
+      seen_rules.add(JSON.stringify(rule));
+      if (kind === 'none') { if (file !== '' || line !== 0 || character !== 0) fail(`${at}: no rule, written at ${JSON.stringify(rule)}`); return; }
+      const word = word_at(rule);
+      if (word === null) { fail(`${at}: the rule ${JSON.stringify(rule)} is in no line of a file that is there`); return; }
+      // (the pattern of an element rule -- a name, or a list that begins -- and the word of the others)
+      if (kind === 'element' ? !/^(\(|[A-Za-z])/.test(word) || /^\(?(element|default|root|id|mode)$/.test(word) : word !== kind) fail(`${at}: the rule ${JSON.stringify(rule)} stands at "${word}"`);
+      const before = texts.get(file)[line].slice(0, character);
+      if (kind === 'element' ? !/\(element\s+$/.test(before) : !before.endsWith('(')) fail(`${at}: the rule ${JSON.stringify(rule)} does not stand where a rule of its kind is written ("${before}")`);
+    });
+    const seen_taken = new Set(), named = new Set();
+    page.taken.forEach((one, t) => {
+      taken_said++;
+      if (!Array.isArray(one) || one.length !== 2 || !(one[0] >= 0 && one[0] < page.rules.length) || !(Number.isInteger(one[1]) && one[1] >= -1 && one[1] < t)) fail(`${at}: entry ${t} of "taken" is ${JSON.stringify(one)}`);
+      if (seen_taken.has(one.join())) fail(`${at}: the entry ${JSON.stringify(one)} of "taken" is there twice`);
+      seen_taken.add(one.join());
+      named.add(one[0]);
+    });
+    if (named.size !== page.rules.length) fail(`${at}: ${page.rules.length} rules said and ${named.size} of them named by "taken"`);
+    // every entry is named by a line, a mark or a run -- or is what one of those was come to from
+    const used = new Set([...page.by[0], ...page.by[1], ...page.by[2].map(run => run[2])]);
+    for (const t of [...used]) for (let u = t; u >= 0 && page.taken[u]; u = page.taken[u][1]) used.add(u);
+    used.delete(-1);
+    if (used.size !== page.taken.length) fail(`${at}: ${page.taken.length} entries of "taken" and ${used.size} of them named`);
+  };
+  // the rules from an entry of a page upwards: [rule, the one it was come to from, ...]
+  const chain_of = page => taken => { const out = []; for (let t = taken; t >= 0; t = page.taken[t][1]) out.push(page.rules[page.taken[t][0]]); return out; };
+  // by element: the chains its lines, its marks and its runs say (for `rules`)
+  const by_line = new Map(), by_mark = new Map(), by_run = new Map(), by_moded = new Map();
+  const head_runs = new Map();
+  let head_line = null;
+  doc.pages.forEach((page, p) => {
+    const at = `${name} page ${p + 1}`;
+    if (!Array.isArray(page.by) || page.by.length !== 3 || !Array.isArray(page.rules) || !Array.isArray(page.taken)) return;
+    check_rules(page, at);
+    const chain = chain_of(page);
+    const note = (map, element, taken) => { if (!map.has(element)) map.set(element, []); map.get(element).push(chain(taken)); };
+    const [of_lines, of_marks, of_runs] = page.by;
+    const valid = t => Number.isInteger(t) && t >= -1 && t < page.taken.length;
+    if (of_lines.length !== page.lines.length || !of_lines.every(valid)) fail(`${at}: ${of_lines.length} rules for ${page.lines.length} lines`);
+    if (of_marks.length !== page.marks.length || !of_marks.every(valid)) fail(`${at}: ${of_marks.length} rules for ${page.marks.length} marks`);
+    const own = new Map();
+    let before = [-1, -1];
+    for (const one of of_runs) {
+      const [l, r, t] = one;
+      runs_by++;
+      if (one.length !== 3 || !page.lines[l] || !page.lines[l][5][r] || !valid(t) || t < 0 || t === of_lines[l] || page.lines[l][5][r][5] < 0) { fail(`${at}: a run says ${JSON.stringify(one)} of its rule`); continue; }
+      if (l < before[0] || (l === before[0] && r <= before[1])) fail(`${at}: the run ${JSON.stringify(one)} comes behind one behind it`);
+      before = [l, r];
+      own.set(l + ':' + r, t);
+    }
+    page.lines.forEach((line, l) => {
+      const t = of_lines[l];
+      // a paragraph made in a mode is made by a rule taken in a mode
+      if (line[8] !== undefined && !(t >= 0 && moded_rule(chain(t)[0]))) fail(`${at} line ${l + 1}: of a paragraph made in a mode, and its rule is ${JSON.stringify(t >= 0 ? chain(t)[0] : null)}`);
+      if (line[6] >= 0 && t < 0) fail(`${at} line ${l + 1}: the paragraph of element ${line[6]} says no rule`);
+      if (line[6] >= 0) note(by_line, line[6], t);
+      if (line[8] !== undefined) note(by_moded, line[8], t);
+      if (line[7] === 1 && head_line === null) head_line = chain(t);
+      line[5].forEach((run, r) => {
+        if (run[5] < 0) return;
+        const taken = own.get(l + ':' + r) ?? t;
+        // text of the document is set under a rule, and text set in a mode by one taken in a mode
+        if (taken < 0) fail(`${at} line ${l + 1}: the run ${JSON.stringify(run)} says no rule`);
+        else if ((name === 'all' || name === 'rules') && (run[7] === 1) !== !!moded_rule(chain(taken)[0])) fail(`${at} line ${l + 1}: the run ${JSON.stringify(run)} is set by ${JSON.stringify(chain(taken)[0])}`);
+        if (taken >= 0) note(line[7] === 1 ? head_runs : by_run, run[5], taken);
+      });
+    });
+    page.marks.forEach((mark, m) => {
+      if (of_marks[m] < 0) fail(`${at}: the mark of element ${mark[0]} says no rule`);
+      else note(by_mark, mark[0], of_marks[m]);
+    });
+  });
+  if (name === 'rules') {
+    // what a chain reads as: the word each rule stands at, with its mode and its kind where they say more
+    const said = c => c.map(rule => rule[4] === 'none' ? 'none' : `${word_at(rule)}${rule[3] ? '@' + rule[3] : ''}${rule[5] ? ' in ' + rule[5] : ''}${rule[4] !== 'element' ? ' ' + rule[4] : ''}`).join(' < ');
+    const element = (n, k = 0) => names.map((nm, e) => nm === n ? e : -1).filter(e => e >= 0)[k];
+    const all_say = (what, map, e, expected) => {
+      const got = [...new Set((map.get(e) ?? []).map(said))];
+      if (got.length !== 1 || got[0] !== expected) fail(`rules: ${what} of ${names[e]} ${e} ${got.length ? 'says ' + got.join(' | ') : 'says nothing'}, not ${expected}`);
+    };
+    const DOC = 'doc < root root';
+    // the head of the pages: made by the rule of the document, the title in it by a rule of a mode that rule asked for,
+    // the emphasis in the title by the rule of the initial mode the mode goes on to
+    if (!head_line || said(head_line) !== DOC) fail(`rules: the head of the pages says ${head_line ? said(head_line) : 'nothing'}`);
+    all_say('the text in the head', head_runs, element('title'), `title@head < ${DOC}`);
+    all_say('the text in the head', head_runs, element('em', 0), `em in head < title@head < ${DOC}`);
+    // the title where it stands: its own rule, and so its mark
+    all_say('the lines', by_line, element('title'), `title < ${DOC}`);
+    all_say('the mark', by_mark, element('title'), `title < ${DOC}`);
+    all_say('the text', by_run, element('em', 0), `em < title < ${DOC}`);
+    // the rule of an ID
+    all_say('the lines', by_line, element('intro'), `id id < ${DOC}`);
+    all_say('the mark', by_mark, element('intro'), `id id < ${DOC}`);
+    // a rule that goes on to the next one that matches
+    all_say('the lines', by_line, element('p', 0), `p < (sec < sec < ${DOC}`);
+    all_say('the mark', by_mark, element('p', 0), `(sec < sec < ${DOC}`);
+    all_say('the text', by_run, element('em', 1), `em < p < (sec < sec < ${DOC}`);
+    // the first paragraph of an item, in the paragraph the rule of the item made: by the default rule of a mode
+    if (by_line.has(element('p', 1))) fail('rules: the first paragraph of the item has a paragraph of its own');
+    all_say('the line made in a mode', by_moded, element('p', 1), `default@first default < item < list < ${DOC}`);
+    all_say('the text', by_run, element('em', 2), `default@first default < default@first default < item < list < ${DOC}`);
+    all_say('the lines', by_line, element('p', 2), `p < item < list < ${DOC}`);
+    // the cells: their paragraphs are made by the rule of their row, and no rule is taken for a cell
+    for (const k of [0, 1]) {
+      all_say('the lines', by_line, element('c', k), `r < tbl < ${DOC}`);
+      all_say('the mark', by_mark, element('c', k), `r < tbl < ${DOC}`);
+    }
+    all_say('the text', by_run, element('em', 3), `em < r < tbl < ${DOC}`);
+    // no rule: the children are processed, and the text stands in what the rule around made
+    all_say('the mark', by_mark, element('odd'), `none < ${DOC}`);
+    all_say('the text', by_run, element('odd'), `none < ${DOC}`);
+    all_say('the text', by_run, element('em', 4), `em < none < ${DOC}`);
+  }
+  if (name === 'all') {
+    // the head of the pages is the title set by the rule of a mode, come to from the rule of the document
+    const head = [...head_runs.values()].flat();
+    if (head.length === 0 || head.some(c => c[0][3] !== 'head' || c.length !== 3)) fail(`all: the head of the pages is set by ${JSON.stringify(head[0])}`);
+    // an emphasis in an emphasis: the same rule, come to from itself
+    if (![...by_run.values()].flat().some(c => c.length > 1 && c[0] === c[1])) fail('all: no text says a rule come to from itself');
+    // a page says its own rules: the second page names fewer than the first, and by other numbers
+    if (!(doc.pages.length > 1 && doc.pages[1].rules.length < doc.pages[0].rules.length && doc.pages[1].rules.length > 0)) fail(`all: the pages say ${doc.pages.map(page => page.rules.length).join(', ')} rules`);
+  }
 
   // how often each character of the document is set, outside a mode
   const set = new Map();
@@ -357,4 +524,4 @@ if (failures.length > 0) {
 if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
 if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two)`);
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
