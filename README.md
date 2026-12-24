@@ -857,7 +857,14 @@ characteristics with their initial values, the units, the symbols and the
 named characters (`dssslls --knowledge` prints all of it as JSON). A
 procedure added to the engine is known to the server built from the same
 tree. The lines that say in a few words what a name is for are the server's
-own.
+own. And one more thing is: a characteristic the engine keeps and hands to
+no backend it notes as one the engine makes nothing of -- unless a backend
+reads it where it is kept, as `-t pdf` reads `asis-wrap-char:`. Which
+backend does that the engine's table does not say, so `tests/lsp/knowledge.mjs`
+asks the engine: each such characteristic set and not set under each
+backend, and what is written must differ exactly where the server says a
+backend sets it (`"set-under"` in `--knowledge`, `"ignored"` where none
+does).
 
 It asks for what is beyond the standard as well. The procedures the engine's
 prolog makes out of others (`char-ci=?`, `string-ci<?` and their like) are
