@@ -942,7 +942,7 @@ procedures, the units, what the option `-2` adds), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
-none -- on the 353 stylesheets of the book's examples, held against what the
+none -- on the 361 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
 the largest file answered with that file's problems in 12 ms, measured on
@@ -1009,7 +1009,7 @@ the DocBook print stylesheets are read and judged in 33 ms, and a key in
 their largest file is answered with that file's problems in 12 ms -- half
 again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
 what `tests/lsp/run.sh` asks the program: every feature, the hand that
-types, the 353 stylesheets against the engine's verdicts.
+types, the 361 stylesheets against the engine's verdicts.
 
 Not here, in a page: the engine's own verdict, and the PDF and the flow
 object tree written by command -- a page's engine is the page's to ask.

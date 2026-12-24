@@ -27,6 +27,12 @@
 ;; of: every line has its number.
 (define %linenumber-mod% 1)
 
+;; A listing of up to twelve lines stays on one page. The stylesheets
+;; keep one of up to thirty whole; this book has a listing or two on
+;; nearly every page, many of them a third of a page long, and with
+;; thirty one page in five ended a third empty or more.
+(define %verbatim-keep-lines% 12)
+
 </style-specification-body>
 </style-specification>
 <external-specification id="dazy" document="dazy.dsl">

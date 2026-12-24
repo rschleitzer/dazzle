@@ -2,7 +2,7 @@
 # lines.sh FILE: the text of a page description line by line -- where a
 # line begins, in whole points from the left and from the top of the page,
 # and its words. Whatever else is drawn is named with its place.
-tr '[' '\n' < "$1" | sed -E -n \
+sed -E 's/\{"width":/[&/g' "$1" | tr '[' '\n' | sed -E -n \
   -e 's/.*\{"width":[0-9]+,"height":[0-9]+,"ops":$/page/p' \
   -e 's/^"text",([0-9]+)[0-9]{3},([0-9]+)[0-9]{3},[0-9]+,[0-9]+,"[^"]*","([^"]*)".*/text \1 \2 \3/p' \
   -e 's/^"(line|rect|link|image)",([0-9]+)[0-9]{3},([0-9]+)[0-9]{3}.*/\1 \2 \3/p' |

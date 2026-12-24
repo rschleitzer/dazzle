@@ -19,7 +19,7 @@
     (process-node-list (children (current-node)))))
 
 (element memo
-  (make scroll
+  (make display-group
     (process-children)))
 
 (element p
