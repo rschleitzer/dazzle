@@ -10,7 +10,7 @@
 //
 // Checked for every document:
 //  - the pages are the same with and without: --origins only adds "lines"
-//    and "marks";
+//    and "marks", and "notes" on a page with footnotes at its foot;
 //  - a line has a height, and its placement path lies in it;
 //  - a run lies in its line and not before the run before it (the text
 //    of a formula is in none: the formula is one run of no characters); one that a
@@ -31,7 +31,20 @@
 //    page) says so, and no other does: in `book` the head of the table is
 //    set again on the page its table goes on to, the same characters as
 //    where the table begins, and the header and the footer of every page;
-//    in `all` the head of the pages.
+//    in `all` the head of the pages;
+//  - only a page with footnotes at its foot says "notes", and only
+//    `footnotes` has such pages: every part of a footnote is of an element
+//    that calls one, it names lines and marks of its page that follow
+//    those of the part before, its lines stand in its box, one part under
+//    the other, and under every line of the page that is no footnote's and
+//    not set again; the lines of a footnote's paragraphs are in such parts
+//    and no other line is -- also the footnote called in the head of the
+//    pages, which is on no page a second time, and the one called in the
+//    head of a table, which the next page sets again; a footnote parted
+//    goes on first at the foot of the next page; every character of a
+//    footnote has its one place; a page of the document has none; and
+//    "calls" says where each is called, once, in a line of the text of
+//    the page its first part stands on.
 // And for origins/all.sgml, where every way text gets onto a page is used
 // once: every character of the document that is no white space and no soft
 // hyphen has exactly ONE place outside the head of the pages, every element
@@ -51,7 +64,7 @@ if (!work) {
 // tests/dazzle/pdf/run.sh has it
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
-  [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [origins, 'all', ''], [origins, 'cells', ''],
+  [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [fixtures, 'footnotes', ''], [origins, 'all', ''], [origins, 'cells', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -70,6 +83,8 @@ let total_lines = 0, total_runs = 0, total_characters = 0;
 let moded_lines = 0;
 // the marks in a line, which say how their element sets its text, and those of an emphasis among them
 let said_how = 0, slanted = 0;
+// the parts of footnotes at the foot of pages, and the footnotes that have more than one
+let note_parts = 0, parted = 0;
 for (const [dir, name, fonts] of DOCUMENTS) {
   const plain_path = join(work, name + '.json'), with_path = join(work, name + '.origins.json');
   run(dir, fonts, ['-t', 'canvas', '-o', plain_path, '-d', name + '.dsl', name + '.sgml']);
@@ -89,6 +104,10 @@ for (const [dir, name, fonts] of DOCUMENTS) {
     if (!Array.isArray(page.lines) || !Array.isArray(page.marks)) fail(`${name}: a page without "lines" or "marks"`);
     delete page.lines;
     delete page.marks;
+    if (page.notes !== undefined && (name !== 'footnotes' || !Array.isArray(page.notes) || page.notes.length === 0)) fail(`${name}: a page says ${JSON.stringify(page.notes)} of footnotes`);
+    delete page.notes;
+    if (page.calls !== undefined && (name !== 'footnotes' || !Array.isArray(page.calls) || page.calls.length === 0)) fail(`${name}: a page says ${JSON.stringify(page.calls)} of footnotes called`);
+    delete page.calls;
   }
   if (JSON.stringify(stripped) !== JSON.stringify(plain)) fail(`${name}: the pages differ with --origins`);
 
@@ -104,8 +123,70 @@ for (const [dir, name, fonts] of DOCUMENTS) {
   // in the others
   let again_lines = 0;
   const again_set = new Set(), first_set = new Set();
+  // the footnote whose part was the last of the page before, and whether
+  // it ended there
+  let open_note = -1, pages_without = 0, calls_said = 0;
+  const called = new Set();
+  const parts_of = new Map();
   doc.pages.forEach((page, p) => {
     const at = `${name} page ${p + 1}`;
+    if (name === 'footnotes') {
+      const notes = page.notes ?? [];
+      if (notes.length === 0) pages_without++;
+      let line_at = -1, mark_at = 0, under = 0;
+      const noted = new Set();
+      notes.forEach((part, k) => {
+        const [element, nx, top, width, height, from, to, mark_from, mark_to] = part;
+        note_parts++;
+        parts_of.set(element, (parts_of.get(element) ?? 0) + 1);
+        if (part.length !== 9 || names[element] !== 'fn') fail(`${at}: a part of a footnote of element ${element} (${names[element]}): ${JSON.stringify(part)}`);
+        if (!(from >= 0 && from <= to && to <= page.lines.length && (line_at < 0 || from === line_at) && mark_from === (k === 0 ? mark_from : mark_at) && mark_from <= mark_to && mark_to <= page.marks.length))
+          fail(`${at}: the part ${JSON.stringify(part)} does not follow the one before it among the lines and marks`);
+        if (!(top >= under && height >= 0 && top + height <= page.height && width > 0)) fail(`${at}: the part ${JSON.stringify(part)} is not under the one before it`);
+        // (a footnote that goes on from the page before: the first here)
+        if (open_note >= 0 && k === 0 && element !== open_note) fail(`${at}: the footnote of element ${open_note} does not go on first`);
+        if (parts_of.get(element) > 1 && k !== 0) fail(`${at}: the footnote of element ${element} goes on behind another`);
+        for (let l = from; l < to; l++) {
+          const line = page.lines[l];
+          noted.add(l);
+          if (!(line[0] >= nx && line[1] >= top && line[1] + line[3] <= top + height && line[7] !== 1)) fail(`${at}: line ${l + 1} is not in its part ${JSON.stringify(part)}`);
+        }
+        for (let m = mark_from; m < mark_to; m++)
+          if (!(page.marks[m][2] >= top && page.marks[m][2] <= top + height)) fail(`${at}: the mark ${JSON.stringify(page.marks[m])} is not in its part ${JSON.stringify(part)}`);
+        line_at = to;
+        mark_at = mark_to;
+        under = top + height;
+      });
+      // where they are called: in a line of the text, behind the one
+      // called before -- and a footnote that begins on this page is
+      // called on it
+      let called_at = [-1, -1];
+      for (const call of page.calls ?? []) {
+        const [element, line, cx] = call, there = page.lines[line];
+        calls_said++;
+        if (call.length !== 3 || names[element] !== 'fn' || !there || noted.has(line) || there[7] === 1 || !(cx >= there[0] && cx <= there[0] + there[2] + 1))
+          fail(`${at}: a footnote is called at ${JSON.stringify(call)}`);
+        if (line < called_at[0] || (line === called_at[0] && cx < called_at[1] && !(page.lines[line][1] !== page.lines[called_at[0]][1]))) fail(`${at}: the call ${JSON.stringify(call)} comes behind one behind it`);
+        called_at = [line, cx];
+        called.add(element);
+      }
+      for (const [element] of notes) if (!called.has(element)) fail(`${at}: the footnote of element ${element} stands here and is called on no page up to it`);
+      const first = notes.length > 0 ? notes[0][2] : Infinity;
+      page.lines.forEach((line, l) => {
+        const of_note = line[6] >= 0 && names[line[6]] === 'fp';
+        if (of_note !== noted.has(l)) fail(`${at}: line ${l + 1}, of the paragraph of element ${line[6]} (${names[line[6]]}), is ${noted.has(l) ? '' : 'not '}in a part of a footnote`);
+        if (!noted.has(l) && line[7] !== 1 && line[1] + line[3] > first) fail(`${at}: line ${l + 1} reaches under where the footnotes begin`);
+      });
+      // whether the last footnote of the page goes on: its last character
+      // is not set yet
+      open_note = -1;
+      if (notes.length > 0) {
+        const last = notes[notes.length - 1], lines = page.lines.slice(last[5], last[6]);
+        const runs = lines.flatMap(line => line[5]).filter(r => r[5] >= 0);
+        const end = runs[runs.length - 1];
+        if (end && end[6] + end[4] < elements[end[5]].length - 1) open_note = last[0];
+      }
+    }
     const covered = new Map();
     let read = 0;
     for (const mark of page.marks) {
@@ -205,6 +286,21 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       fail(`book: ${twice.length} characters are set again and where they belong, of ${[...new Set(twice.map(c => names[Number(c.split(':')[0])]))].join(' ')}`);
   }
   if (name === 'all' && again_lines === 0) fail('all: no line of the head of the pages says it is set again');
+  if (name === 'footnotes') {
+    const calls = names.filter(n => n === 'fn').length;
+    // (one of them is called in another and stands where it is called)
+    if (parts_of.size !== calls - 1) fail(`footnotes: ${parts_of.size} of ${calls} footnotes have a part at the foot of a page`);
+    if (calls_said !== calls - 1 || called.size !== calls - 1) fail(`footnotes: ${calls_said} calls of ${called.size} footnotes are said, of ${calls - 1}`);
+    parted += [...parts_of.values()].filter(n => n > 1).length;
+    if (pages_without === 0) fail('footnotes: no page without footnotes');
+    elements.forEach((own, element) => {
+      if (names[element] !== 'fp') return;
+      own.forEach((c, offset) => {
+        const n = set.get(element + ':' + offset) || 0;
+        if (!SPACE.has(c) && c !== 0xAD ? n !== 1 : n > 1) fail(`footnotes: character ${offset} of element ${element} is set ${n} times`);
+      });
+    });
+  }
   if (name === 'cells') {
     // The cells are made by the rule of their row: the paragraph of a cell
     // is the cell's all the same -- of the one that has text of its own,
@@ -260,4 +356,5 @@ if (failures.length > 0) {
 // (the book sets the titles of its chapters and the first paragraphs of its items in a mode)
 if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text)`);
+if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two)`);

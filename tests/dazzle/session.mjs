@@ -36,6 +36,16 @@
 //    of their elements are not said, and are those of the whole run when
 //    the session is asked for them; a key behind each is set from what is kept then; and all of it
 //    with every released page overwritten;
+//  - footnotes at the foot of the pages (session/footnotes.sgml, whose
+//    paragraphs and cells call them, one of them parted over two pages):
+//    a key in a footnote, a key in the paragraph that calls one, words put
+//    in and taken out before it -- so that a footnote goes to the next
+//    page with its line and comes back --, each set from what the engine
+//    kept; a footnote come in and gone, the paragraph that calls one split
+//    and two made one, a phrase marked in a footnote, each set with what
+//    it kept: after every one the pages are those of a whole run, every
+//    one, with the parts of the footnotes they say; and all of it with
+//    every released page overwritten;
 //  - the memory, over some hundred changes: a paragraph split and made one
 //    again and again, in a document whose document type is a file of two
 //    thousand declarations beside it. Every change takes the document
@@ -101,7 +111,7 @@ const whole = (head, pages) => head.replace('"version":2', '"version":1').replac
 
 // ---- the pages apart are the pages ----
 const GROUPS = [
-  { fonts: '', documents: ['book', 'goto'] },
+  { fonts: '', documents: ['book', 'goto', 'footnotes'] },
   { fonts: 'fonts', documents: ['fonts', 'kern', 'svg'] },
   { fonts: 'mathfonts', documents: ['math'] },
 ];
@@ -140,7 +150,7 @@ let documents = 0, settings = 0, read = 0;
 // keys.sgml as its elements, in their order, each with the runs of its own
 // text (between two child elements, or one and an end of it)
 const source = readFileSync(join(resolve(own), 'keys.sgml'), 'utf8');
-const MIXED = new Set(['title', 'head', 'p', 'note', 'trim', 'em', 'plain', 'pre', 'c']);
+const MIXED = new Set(['title', 'head', 'p', 'note', 'trim', 'em', 'plain', 'pre', 'c', 'fp']);
 function read_document(text) {
   const body = text.indexOf(']>') + 2;
   const parts = [text.slice(0, body)], elements = [], open = [];
@@ -424,6 +434,144 @@ async function changes(count, more, what) {
   return { ...done, prepared: session.prepared, memory: session.memory_bytes() };
 }
 
+// ---- footnotes ----
+// Keys and changes drawn by chance in footnotes.sgml, where paragraphs and
+// cells call footnotes that stand at the foot of the pages: each set from
+// or with what the engine kept, and held against a run of the whole
+// document. A footnote is called by a star there, so that nothing counts
+// on behind one that comes or goes: the pages are those of the whole run,
+// every time.
+const noted = readFileSync(join(resolve(own), 'footnotes.sgml'), 'utf8');
+async function footnotes(count, more, what) {
+  let text = noted;
+  const work = to_wasi(resolve(own));
+  const env = environment({ DAZZLE_FONTS: '', ...more });
+  const session_files = disk_files(), plain_files = disk_files();
+  const session = new Session(module, { env, cwd: work, files: session_files, reserve: 8 << 20 });
+  const engine = new Engine(module, { env, cwd: work, files: plain_files });
+  const args = ['-t', 'canvas', '--origins', '--apart', '-o', 'footnotes.session.json', '-d', 'footnotes.dsl', 'footnotes.session.sgml'];
+  const lay = () => { const bytes = encoder.encode(text); session_files.write(`${work}/footnotes.session.sgml`, bytes); plain_files.write(`${work}/footnotes.session.sgml`, bytes); };
+  // the pages a whole run sets, and which of those the session holds are others
+  let whole_pages = [];
+  const other = async () => {
+    const r = await engine.run(['-t', 'canvas', '--origins', '-o', 'footnotes.plain.json', '-d', 'footnotes.dsl', 'footnotes.session.sgml']);
+    if (r.status !== 0) { fail(`${what}: a whole run answered ${r.status} ${r.stderr.slice(0, 200)}`); return null; }
+    whole_pages = JSON.parse(plain_files.text(`${work}/footnotes.plain.json`)).pages;
+    const pages = whole_pages.map(p => JSON.stringify(p));
+    const held = session.pages.map(bytes => decoder.decode(bytes).replace(/^\{"page":\d+,/, '{'));
+    const out = [];
+    for (let i = 0; i < Math.max(pages.length, held.length); i++) if (pages[i] !== held[i]) out.push(i + 1);
+    return out;
+  };
+  // where the footnotes stand: for each that has a part, the page of its first
+  const standing = () => {
+    const at = new Map();
+    let parts = 0, parted = 0;
+    whole_pages.forEach((page, p) => {
+      for (const [element] of page.notes ?? []) { parts++; if (at.has(element)) parted++; else at.set(element, p); }
+    });
+    return { at, parts, parted };
+  };
+  let seed = 20261224;
+  const draw = below => { seed = (seed * 48271) % 2147483647; return seed % below; };
+  const pick = list => list[draw(list.length)];
+  lay();
+  let r = await session.set(args);
+  if (r.status !== 0) { fail(`${what}: the document is not set (${r.status} ${r.stderr.slice(0, 200)})`); return null; }
+  const first = await other();
+  if (!first || first.length > 0) { fail(`${what}: the pages apart are not those of a whole run (${first})`); return null; }
+  let stood = standing();
+  if (stood.parts === 0 || stood.parted === 0) { fail(`${what}: ${stood.parts} parts of footnotes at the foot of the pages, ${stood.parted} footnotes parted`); return null; }
+  const done = { steps: 0, keys: 0, in_note: 0, changes: 0, whole: 0, pages: 0, moved: 0, parted: stood.parted, most: stood.parts, by: {} };
+  for (let k = 0; k < count; k++) {
+    const all = shape_of(text);
+    const own_text = e => { const out = []; let at = e.inside; for (const c of all.filter(c => c.parent === e.index)) { if (c.from > at) out.push({ from: at, to: c.from }); at = c.to; } if (e.close > at) out.push({ from: at, to: e.close }); return out; };
+    const calls = all.filter(e => e.name === 'fn'), paragraphs = all.filter(e => e.name === 'p');
+    const op = draw(12);
+    let name, said = null, typed = null, next = text;
+    if (op < 6) {
+      // a key: in a footnote, in what calls one, or anywhere; or words
+      // put into one of the first paragraphs, or taken out of it
+      const document = read_document(text);
+      const with_text = document.elements.filter(e => e.index !== 1 && e.runs.some(run => run.text.length > 3));
+      let from = with_text;
+      if (op === 0 || op === 1) from = with_text.filter(e => e.name === 'fp' || (e.name === 'em' && all[all[e.index].parent].name === 'fp'));
+      else if (op === 2) from = with_text.filter(e => calls.some(c => c.parent === e.index));
+      else if (op === 3 || op === 4) from = with_text.filter(e => e.name === 'p').slice(0, 8);
+      const element = pick(from), run = pick(element.runs.filter(run => run.text.length > 3));
+      const at = 1 + draw(run.text.length - 2), was = run.text;
+      if (op === 3) { name = 'words put in before footnotes'; run.text = was.slice(0, at) + ' ' + Array.from({ length: 6 + draw(10) }, () => pick(WORDS)).join(' ') + ' ' + was.slice(at); }
+      else if (op === 4) { name = 'words taken out before footnotes'; run.text = was.length > 60 ? was.slice(0, at) + was.slice(Math.min(was.length - 1, at + 40 + draw(120))) : was + ' more'; }
+      else { name = op < 2 ? 'a key in a footnote' : op === 2 ? 'a key in what calls a footnote' : 'a key'; run.text = draw(3) === 0 && was.length > 5 ? was.slice(0, at) + was.slice(at + 1) : was.slice(0, at) + pick(LETTERS.split('')) + was.slice(at); }
+      typed = { element: element.index, from: run.from, count: was.length, text: run.text };
+      next = written(document.parts);
+    } else if (op === 6 || op === 7) {
+      // a footnote comes into a paragraph or a cell, said of that
+      const e = pick(all.filter(e => e.name === 'p' || e.name === 'c')), piece = pick(own_text(e).filter(p => p.to - p.from > 8));
+      if (!piece) continue;
+      let at = piece.from + 2 + draw(piece.to - piece.from - 4);
+      while (at < piece.to - 1 && text[at] !== ' ') at++;
+      name = `a footnote come into a ${e.name === 'c' ? 'cell' : 'paragraph'}`;
+      next = text.slice(0, at) + '<fn><fp>A footnote that came in, <em>with a phrase</em> and some words more.</fp></fn>' + text.slice(at);
+      // (in a cell: the cell is another, in its row)
+      const before = all.filter(c => c.index > e.index && c.from < at).length;
+      said = e.name === 'c' ? { parent: e.parent, at: e.index, was: e.size, now: e.size + 3 } : { parent: e.index, at: e.index + 1 + before, was: 0, now: 3 };
+    } else if (op === 8) {
+      if (calls.length < 6) continue;
+      const e = pick(calls.filter(c => all[c.parent].name === 'p'));
+      name = 'a footnote gone'; next = text.slice(0, e.from) + text.slice(e.to); said = { parent: e.parent, at: e.index, was: e.size, now: 0 };
+    } else if (op === 9) {
+      const e = pick(paragraphs), piece = pick(own_text(e).filter(p => p.to - p.from > 4));
+      if (!piece) continue;
+      const at = piece.from + 1 + draw(piece.to - piece.from - 2);
+      name = 'a paragraph split'; next = text.slice(0, at) + '</p>\n<p>' + text.slice(at); said = { parent: e.parent, at: e.index, was: e.size, now: e.size + 1 };
+    } else if (op === 10) {
+      const pairs = paragraphs.filter(e => all[e.index + e.size]?.name === 'p');
+      if (pairs.length === 0 || paragraphs.length < 12) continue;
+      const e = pick(pairs), second = all[e.index + e.size];
+      name = 'two paragraphs made one'; next = text.slice(0, e.close) + ' ' + text.slice(second.inside); said = { parent: e.parent, at: e.index, was: e.size + second.size, now: e.size + second.size - 1 };
+    } else {
+      // a phrase marked in a footnote: said of its paragraph there, or of the footnote
+      const e = pick(all.filter(e => e.name === 'fp')), piece = pick(own_text(e).filter(p => p.to - p.from > 12));
+      if (!piece) continue;
+      const from = piece.from + 1 + draw(piece.to - piece.from - 10), to = from + 3 + draw(5);
+      name = 'a phrase marked in a footnote'; next = text.slice(0, from) + '<em>' + text.slice(from, to) + '</em>' + text.slice(to);
+      const marks_before = all.filter(c => c.parent === e.index && c.from < from).length;
+      said = draw(2) === 0 ? { parent: e.parent, at: e.index, was: e.size, now: e.size + 1 } : { parent: e.index, at: e.index + 1 + marks_before, was: 0, now: 1 };
+    }
+    const where = `${what}, step ${k + 1} (${name}: ${JSON.stringify(said ?? { element: typed.element, from: typed.from, count: typed.count })})`;
+    text = next;
+    lay();
+    const set = typed ? await session.type(typed.element, typed.from, typed.count, typed.text) : await session.change(args, said);
+    done.steps++;
+    done.by[name] = (done.by[name] ?? 0) + 1;
+    if (set.status === 'whole') {
+      // (a key is always to be had here: no run is emptied or filled)
+      if (typed) fail(`${where}: not to be had from what is kept`);
+      done.whole++;
+      r = await session.set(args);
+      if (r.status !== 0) { fail(`${where}: the document is not set (${r.status} ${r.stderr.slice(0, 200)})`); return null; }
+    } else if (set.status !== 0) {
+      fail(`${where}: answered ${set.status} ${(set.stderr ?? '').slice(0, 300)}`);
+      return null;
+    } else {
+      done.pages += set.changed.length;
+      if (typed) done.keys++; else done.changes++;
+      if (name === 'a key in a footnote') done.in_note++;
+    }
+    const wrong = await other();
+    if (!wrong) return null;
+    if (wrong.length > 0) { fail(`${where}: pages ${wrong.join(' ')} are not what a whole run sets`); return null; }
+    // how the footnotes stand now: one that was there and is on another page went with its line
+    const now = standing();
+    if (typed) for (const [element, page] of now.at) if (stood.at.has(element) && stood.at.get(element) !== page) done.moved++;
+    done.parted = Math.max(done.parted, now.parted);
+    done.most = Math.max(done.most, now.parts);
+    stood = now;
+  }
+  return { ...done, pages_held: session.pages.length };
+}
+
 // ---- the memory over many changes ----
 // sections.sgml with its document type in a file beside it, and in that
 // file 2000 elements more, none of them in the document: reading such a
@@ -529,13 +677,16 @@ const plain = await keys(count, {}, 'keys');
 const poisoned = plain ? await keys(Math.min(count, 40), { SCALY_POISON: '1' }, 'keys with released pages overwritten') : null;
 const changed = poisoned ? await changes(Math.max(40, Math.floor(count * 0.8)), {}, 'changes') : null;
 const changed_poisoned = changed ? await changes(Math.min(count, 30), { SCALY_POISON: '1' }, 'changes with released pages overwritten') : null;
-const lasting = changed_poisoned ? await long(Math.max(20, count >> 1), 32 << 20, 32 << 20, 'many changes') : null;
+const foot = changed_poisoned ? await footnotes(Math.max(60, Math.floor(count * 0.8)), {}, 'footnotes') : null;
+const foot_poisoned = foot ? await footnotes(Math.min(count, 30), { SCALY_POISON: '1' }, 'footnotes with released pages overwritten') : null;
+const lasting = foot_poisoned ? await long(Math.max(20, count >> 1), 32 << 20, 32 << 20, 'many changes') : null;
 const growing = lasting ? await long(Math.max(20, count >> 1), 32 << 20, 0, 'many changes without room for what they leave') : null;
 
 if (changed && changed.moved === 0) fail('changes: no page was left unsaid for the indexes of its elements alone');
 if (changed && changed.resumed !== changed.deep) fail(`changes: ${changed.deep} were in a part, and ${changed.resumed} of them were set without the rules of what the part is in`);
-if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned || !lasting || !growing) {
+if (foot && (foot.moved === 0 || foot.in_note === 0 || foot.changes === 0)) fail(`footnotes: ${foot.moved} footnotes went to another page with a key, ${foot.in_note} keys in a footnote and ${foot.changes} changes were set from what was kept`);
+if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned || !foot || !foot_poisoned || !lasting || !growing) {
   for (const f of failures) console.log('dazzle (session): FAIL ' + f);
   process.exit(1);
 }
-console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten; ${lasting.changes} changes beside a document type of 2000 declarations, each taking the one the run before read: ${(lasting.left / Math.max(1, lasting.changes - lasting.whole) / (1 << 20)).toFixed(1)} MB left behind a change where a setting takes ${(growing.took / (1 << 20)).toFixed(0)}, a setting asked for ${lasting.whole} times, the memory the ${(lasting.memory / (1 << 20)).toFixed(0)} MB it was and no stylesheet read; ${growing.changes} more without room for what they leave: a setting asked for ${growing.whole} times and each a new instance, never more than ${(growing.memory / (1 << 20)).toFixed(0)} MB)`);
+console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten; ${foot.steps} keys and changes in a document with footnotes at the foot of its ${foot.pages_held} pages -- ${Object.entries(foot.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, ${foot.keys} keys set from what was kept and ${foot.changes} changes with it, ${foot.whole} set whole, each time the pages a whole run sets, a footnote on another page behind a key ${foot.moved} times, up to ${foot.most} parts of footnotes and ${foot.parted} footnotes parted; ${foot_poisoned.steps} more with released pages overwritten; ${lasting.changes} changes beside a document type of 2000 declarations, each taking the one the run before read: ${(lasting.left / Math.max(1, lasting.changes - lasting.whole) / (1 << 20)).toFixed(1)} MB left behind a change where a setting takes ${(growing.took / (1 << 20)).toFixed(0)}, a setting asked for ${lasting.whole} times, the memory the ${(lasting.memory / (1 << 20)).toFixed(0)} MB it was and no stylesheet read; ${growing.changes} more without room for what they leave: a setting asked for ${growing.whole} times and each a new instance, never more than ${(growing.memory / (1 << 20)).toFixed(0)} MB)`);

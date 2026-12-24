@@ -122,12 +122,15 @@ const decoder = new TextDecoder(), encoder = new TextEncoder();
 // index `at + was` or more has `now - was` more -- in the marks, in the
 // lines (the element of the paragraph, and of one made in a mode), in the
 // runs, and in a link that names its destination by its element
-// ("#e:" and the index). One of those that went is no element (-1): a
+// ("#e:" and the index), and in the parts of footnotes at its foot and
+// where they are called (the element each was made under). One of those that went is no element (-1): a
 // page that shows one is said by the engine, so only a link can name it.
 export function shift_page(page, { at, was, now }) {
   const from = at + was, by = now - was;
   const moved = e => e >= from ? e + by : e >= at ? -1 : e;
   for (const mark of page.marks ?? []) mark[0] = moved(mark[0]);
+  for (const note of page.notes ?? []) note[0] = moved(note[0]);
+  for (const call of page.calls ?? []) call[0] = moved(call[0]);
   for (const line of page.lines ?? []) {
     line[6] = moved(line[6]);
     if (line.length > 8) line[8] = moved(line[8]);

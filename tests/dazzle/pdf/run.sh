@@ -64,6 +64,16 @@
 # them -- contents cut off at the edge of the area, turned up and down the
 # page and scaled, each between a q and its Q.
 #
+# footnotes: what a page-footnote holds (the extension class of the TeX
+# backend) at the foot of the page it is called on, below a separator --
+# several of a page in the order they are called in, called in a list, in a
+# heading that stays with its paragraph, in the cells and in the head of a
+# table that goes on on the next page; a line that goes to the next page
+# with its footnote, a page without one, a footnote parted over two pages
+# and one whose rest has a page of its own, one called in another, one
+# called in the head of the pages, and the separator as the stylesheet
+# says it.
+#
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
 # dazzle-net) -- each set with -t canvas and no font files, its page
@@ -186,6 +196,7 @@ run_case outline
 run_case svg fonts
 run_case shapes fonts
 run_case areas
+run_case footnotes
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one

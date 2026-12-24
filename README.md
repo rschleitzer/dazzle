@@ -53,6 +53,45 @@ backend, which the DocBook stylesheets set on every title) is an entry that
 goes to its first line. The entries nest as the elements they were made
 under do, not by their level: the DocBook stylesheets give a book's title,
 its parts and its chapters all level 1.
+Footnotes stand at the foot of the page: what a `page-footnote` holds -- the
+extension class of the original's TeX backend, which the DocBook print
+stylesheets make where they are asked for footnotes at the bottom of the
+page (`bop-footnotes`) -- is set as wide as the body of the page and put at
+the foot of the page it is called on, below a separator, the footnotes of a
+page in the order they are called in. The text of the page ends above them,
+and a page without one has no such foot. A line that calls a footnote goes
+to the next page where the footnote cannot begin below it; a footnote the
+page cannot hold whole is parted where one of its lines or blocks begins,
+and the rest goes on at the foot of the next page, before the footnotes
+called there, on as many pages as it takes. One called in a list, in the
+cell of a table or in a heading that stays with its paragraph goes where
+its line goes. In what a page has like every page of its kind -- a header, a
+footer, the head of a table set again on the next page -- it is not called a
+second time; in an included-container-area, in a port other than the
+principal one and in another footnote it stands where it is called. The
+separator is a rule 2 in long and 0.5 pt thick in the middle of 10 pt, or
+what the first footnote of the page says with three characteristics of this
+backend's (a length of 0pt: no rule):
+
+```scheme
+(declare-flow-object-class page-footnote
+  "UNREGISTERED::Sebastian Rahtz//Flow Object Class::page-footnote")
+(declare-characteristic footnote-separator-length
+  "UNREGISTERED::Dazzle//Characteristic::footnote-separator-length" 144pt)
+(declare-characteristic footnote-separator-thickness
+  "UNREGISTERED::Dazzle//Characteristic::footnote-separator-thickness" 0.5pt)
+(declare-characteristic footnote-separator-space
+  "UNREGISTERED::Dazzle//Characteristic::footnote-separator-space" 10pt)
+
+(element footnote
+  (make sequence
+    (make sequence font-size: 7pt position-point-shift: 3pt
+      (literal (number->string (element-number (current-node)))))
+    (make page-footnote (process-children))))
+```
+
+Not here: a foot for each column of a column set (the footnotes called in
+one stand across the body of the page), and floats.
 An area whose content is too much is told with the page and with where the
 area is on it, so that one of several is told from the others. The exit code
 of a run that sets pages is 1 after any error: one of the document, one of
@@ -86,7 +125,11 @@ descendant holds (the cell of a table made by the rule of its row) is that
 descendant's, and is marked as beginning there. An element that sets
 nothing begins where what stands before it has got to: a paragraph without
 content behind the lines of a table cell under the last of them, not at the
-top of the cell. The pages themselves are the same with and without it; the
+top of the cell. A page with footnotes at its foot says which of its lines
+and marks are a footnote's, part by part, with the element each footnote was
+made under, and in which line and where in it each footnote is called:
+those lines stand behind the text of the page, and the document has their
+text before what follows that place. The pages themselves are the same with and without it; the
 format is described at `write_canvas` in
 `packages/dazzle/*/dazzle/PdfFOTBuilder.scaly`.
 
@@ -421,7 +464,11 @@ whole document after each: 150 keys drawn by chance, and 114 changes that
 are more than text -- paragraphs split and made one, notes and paragraphs
 come and gone, phrases marked in a paragraph and in a cell, marks taken
 off, in parts of the document and in parts of parts --, each with a key
-behind it. Not here: the layout begins at the first page every time, and
+behind it; and some 120 keys and changes in a document with footnotes at the
+foot of its pages -- keys in a footnote and in what calls one, words put in
+and taken out before them so that a footnote goes to the next page with
+its line, footnotes come and gone, the paragraph that calls one split, a
+phrase marked in one. Not here: the layout begins at the first page every time, and
 the changed document is read whole -- most of what such a change still
 takes; a changed
 document read stays in the memory until the next `set` (40 MB for the
