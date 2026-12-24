@@ -61,12 +61,18 @@ if (large && existsSync(large)) {
   await c.problemsOf(large);
   const opened = performance.now() - t;
   for (const f of files) if (f !== large) c.open(f, text[f]);
+  // a warning that is true of these stylesheets is counted by its code:
+  // without an encoding the engine does stop at a character beyond ASCII
+  const TRUE = ['non-ascii'];
   let errors = 0, warnings = 0, hints = 0;
+  const counted = {};
   for (const f of files) for (const d of await c.problemsOf(f)) {
     if (d.severity === 1) { if (errors++ < 8) failed.push(`${f.slice(top.length + 1)}:${d.range.start.line + 1}: ${d.code}: ${d.message}`); }
+    else if (d.severity === 2 && TRUE.includes(d.code)) counted[d.code] = (counted[d.code] || 0) + 1;
     else if (d.severity === 2) { if (warnings++ < 8) failed.push(`${f.slice(top.length + 1)}:${d.range.start.line + 1}: warning ${d.code}: ${d.message}`); }
     else hints++;
   }
+  const truly = Object.entries(counted).map(([code, n]) => `${n} ${code}`).join(', ');
   // a name of one file found in another
   const title = files.find(f => f.endsWith('print/dbblock.dsl'));
   let across = '';
@@ -110,7 +116,7 @@ if (large && existsSync(large)) {
   await c.stop();
   if (opened > 2000) failed.push(`the specification took ${opened.toFixed(0)} ms to open`);
   if (times[20] > 250) failed.push(`a key took ${times[20].toFixed(0)} ms`);
-  said.push(`a large stylesheet: its main file opened and the specification judged in ${opened.toFixed(0)} ms, then the ${files.length} stylesheet files of its directories open, no error and no warning in any of them (${hints} hints)${across}; ${moved} lines indented otherwise and no token changed; a key in its largest file (${basename(largest)}, ${(text[largest].length / 1024).toFixed(0)} KB) answered with that file's problems in ${times[20].toFixed(1)} ms (median of 40, the slowest ${times[39].toFixed(1)} ms) with all of them open and each judged again`);
+  said.push(`a large stylesheet: its main file opened and the specification judged in ${opened.toFixed(0)} ms, then the ${files.length} stylesheet files of its directories open, no error in any of them and no warning but what is true of them (${truly || 'none'}; ${hints} hints)${across}; ${moved} lines indented otherwise and no token changed; a key in its largest file (${basename(largest)}, ${(text[largest].length / 1024).toFixed(0)} KB) answered with that file's problems in ${times[20].toFixed(1)} ms (median of 40, the slowest ${times[39].toFixed(1)} ms) with all of them open and each judged again`);
 } else said.push('SKIPPED the large stylesheet (none given)');
 
 if (failed.length) {

@@ -517,6 +517,23 @@ procedure added to the engine is known to the server built from the same
 tree. The lines that say in a few words what a name is for are the server's
 own.
 
+It asks for what is beyond the standard as well. The procedures the engine's
+prolog makes out of others (`char-ci=?`, `string-ci<?` and their like) are
+read from the prolog. A second interpreter, made with the option `-2`, says
+what only that option has: thirteen procedures, the unit `pc`, and every
+keyword that ends in a question mark written without it. And the extensions
+a declaration names by a public identifier -- eleven flow object classes,
+thirty-eight characteristics, eight procedures -- are asked of that
+interpreter under each backend in turn, as a stylesheet would declare them:
+under which backend the engine binds one, a class with the keywords it takes
+and whether it takes content, a characteristic with the kind of its value, a
+procedure with its arguments. `--knowledge` has them under `extensions`:
+`flow-object-classes`, `characteristics` and `procedures`, each entry with
+its `id` and its `backends`, and `units-option2`. The identifiers themselves
+are the one thing the engine says as a list (`Extensions`), because it binds
+them by comparing; the test reads the engine's source for every identifier
+it compares, and one that is bound and not listed fails.
+
 A stylesheet is read as the engine reads it -- the SGML around the
 expressions with its declarations of entities, its marked sections and
 comments, several `style-specification`s in one document, the files an entity
@@ -538,11 +555,42 @@ settings.
   engine takes that one); content in a `make` of a class that takes none; a
   keyword argument a procedure of the stylesheet has not; a definition
   inside a body; a first word that is no
-  form at the top of a specification; a form only the option `-2` reads; two
+  form at the top of a specification; a form, a procedure, a unit or a
+  keyword without its question mark that only the option `-2` has; two
   rules of one pattern; a definition nothing uses (a hint); a rule for an
   element the document type has not, when a document is configured. What the
   engine says while it loads a stylesheet is an error; what it would say only
   when a definition is used is a warning.
+- **The traps**, each of which the engine answers late, elsewhere or not at
+  all: a definition with the name of a flow object class, which hides the
+  class (`hides-class`, and `hidden-class` at every `make` the engine then
+  refuses); `inherited-...` and `actual-...` asked outside the value of a
+  characteristic (`reader-outside`), and a characteristic that is not
+  inherited in a `style` (`style-not-inherited`); `(children
+  (current-node))` in the rule of the root, which is the empty node list
+  (`root-children`); a `make` of a `scroll`, at which `-t pdf` stops
+  (`scroll-pdf`); a number with a unit the engine has not, as `1pi`
+  (`unknown-unit`).
+- **What the SGML parser makes of a file before the expressions are read**:
+  a tag, a comment, a processing instruction, the end of a marked section or
+  a reference to an entity in a string (`markup-in-string`) or behind a
+  semicolon (`markup-in-comment`) -- a comment that happens to end swallows
+  what lies between without a word --, the same in the middle of a name, as
+  the processing instruction `char<?` begins (`markup-in-code`), two hyphens
+  inside an SGML comment
+  (`comment-dashes`), a character beyond ASCII, which the parser refuses or
+  reads otherwise unless the engine is told the encoding (`non-ascii`). A
+  marked section of character data in a string or a comment is what it is
+  meant to be, and a file without a document type declaration that nothing
+  takes in is not read as SGML: nothing of this is said there.
+- **Extensions**: in a `declare-flow-object-class`, a
+  `declare-characteristic` and an `external-procedure` the public identifiers
+  the engine binds are offered, each as the whole text of the string; a
+  hover on one, or on the name declared with it, says under which backend
+  the engine binds it and as what; a `make` of a declared class is offered
+  and held to the keywords that class takes; a call of a procedure bound by
+  `external-procedure` is counted; an identifier the engine binds under no
+  backend is noted (`unknown-extension`).
 - **The engine's own verdict**: on saving, or by command, the engine is run
   on the configured document and its messages stand at their places; two
   more commands write the PDF and the flow object tree beside the main file.
@@ -553,7 +601,7 @@ settings.
   the engine's procedures; the forms where a form can stand, with rules and
   definitions to fill in; units behind a number, named characters behind
   `#\`, entities behind `&`; the element and attribute names of the document
-  type.
+  type; in a `define-language` the words a language is said with.
 - **Hover and the arguments of a call**: how a definition is written, the
   comment above it and where it stands; for a name of the engine what it is,
   its arguments, its initial value.
@@ -571,7 +619,11 @@ settings.
   line is left empty -- but for the one the Enter key has just begun, which
   is given the room of what will be written in it.
 - **Fixes**: define the missing name, remove the definition nothing uses,
-  take away the parenthesis too many, bind an inner definition with `let`.
+  take away the parenthesis too many, bind an inner definition with `let`;
+  write the character that begins markup in a string, or the characters of
+  a string beyond ASCII, by their numbers (`\U-003C;`); ask for the element
+  of the document in the rule of the root; write `pica` for `pi`; give a
+  keyword its question mark.
 
 Not here: the types of values -- that a procedure is given a string where it
 wants a number the engine says when it runs; the qualifiers of a pattern are
@@ -580,19 +632,25 @@ offered behind a characteristic are the usual ones, a suggestion, for the
 engine takes any symbol it knows there and judges it when it sets; which
 characteristic a backend ignores is known only where the engine itself
 marks it so; the document type is read for its names only, without what a
-marked section leaves out; a renaming does not look into strings.
+marked section leaves out; a renaming does not look into strings. The server
+does not know which backend a stylesheet is written for: what an extension
+is under one backend and is not under another it says in words, and a
+keyword a declared class does not take is a warning. That `string-ci=?` and
+its like need a language declared the engine says when it runs.
 
 `tests/lsp/run.sh` speaks the protocol to the server as an editor does:
 what it knows against the engine (every class with every keyword, 2990
-pairs, which class takes content, and every first word of a form at the top
-of a specification), each
+pairs, which class takes content, every first word of a form at the top
+of a specification, and of the extensions every class with every keyword
+and every characteristic under every backend, the arguments of the
+procedures, the units, what the option `-2` adds), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
 none -- on the 337 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
-beside the book (109 files, 1.6 MB: read and judged in 16 ms, and a key in
-the largest file answered with that file's problems in 8 ms, measured on
+beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
+the largest file answered with that file's problems in 12 ms, measured on
 an Apple M1 Pro). `tests/lsp/vscode.sh` runs the extension in a
 Visual Studio Code named to it.
 

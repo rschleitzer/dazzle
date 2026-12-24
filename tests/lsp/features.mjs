@@ -350,6 +350,109 @@ found = await edited(rules, '(element title', '(element titel');
 check('a rule for an element the document type has not is a warning', codes(found) === 'unknown-element' && found[0].severity === 2, found);
 found = await edited(rules, '(element titel', '(element title');
 
+// ---- the traps of a stylesheet, and what the engine has beyond the standard ---------------------
+// a document of its own, so that the fixture stays what it is
+const traps = join(scratch, 'traps.dsl');
+text[traps] = `<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN" [
+<!ENTITY version "1.2">
+]>
+<!-- a head -- with dashes -->
+(declare-flow-object-class element "UNREGISTERED::James Clark//Flow Object Class::element")
+(declare-flow-object-class gadget "UNREGISTERED::Nobody//Flow Object Class::gadget")
+(declare-characteristic letter-spacing "UNREGISTERED::Dazzle//Characteristic::letter-spacing" 0pt)
+(define debug (external-procedure "UNREGISTERED::James Clark//Procedure::debug"))
+(define (paragraph text) text)
+(define size (actual-font-size))
+(define plain (style space-before: 3pt font-size: 12pt))
+;; see <xref>, AT&T and &version;
+;; fine: a < b, a & b, K<![CDATA[&]]>R, <!-- closed -->, <!-- one -- -- two -->
+(root
+  (make simple-page-sequence
+    font-size: 1pi line-spacing: 2pc start-indent: 1.5cm end-indent: 1e2pt
+    use: plain
+    (make scroll (literal "a <b> c" "v&version;" "AT&T" "caf\u00e9" "K<![CDATA[&]]>R"))
+    (literal (number->string (node-list-length (children (current-node)))))
+    (make element gi: "x" bogus: 1 letter-spacing: 1pt (literal (debug size 2)))
+    (make gadget anything: 1)
+    (make paragraph font-size: (inherited-font-size) (literal (number->string (inherited-font-size))) (literal (inherited-attribute-string "x")))
+    (literal (if (char-ci=? #\\a) "one" <![CDATA[(if (char<? #\\a #\\b) "other" "<b>")]]> (if (string<? "a" "b") "third" "")))
+    (make display-group keep-with-next: #t)
+    (vector-ref (vector 1 2) 0)))
+(define-language latin
+  (collate (symbol a) (order (a)))
+  (toupper (#\\a #\\A)))
+`;
+writeFileSync(traps, text[traps]);
+c.open(traps, text[traps]);
+found = await c.problemsOf(traps);
+const trapped = found.filter(d => d.severity < 4).map(d => `${d.code}@${d.range.start.line + 1}/${d.severity}`).sort().join(' ');
+check('each trap by its code, at its line, as heavy as the engine takes it',
+  trapped === ['arguments@20/1', 'arguments@23/1', 'comment-dashes@4/1', 'hidden-class@22/1', 'hides-class@9/2', 'markup-in-code@23/1', 'markup-in-comment@12/1', 'markup-in-comment@12/1', 'markup-in-comment@12/2',
+    'markup-in-string@18/1', 'markup-in-string@18/1', 'no-characteristic@20/2', 'non-ascii@18/3', 'option-2@16/2', 'option-2@24/2', 'option-2@25/2', 'option-2@25/2', 'reader-outside@10/2', 'reader-outside@22/2',
+    'root-children@19/2', 'scroll-pdf@18/2', 'style-not-inherited@11/2', 'unknown-extension@6/3', 'unknown-unit@16/1'].sort().join(' '), trapped);
+const trap = code => found.find(d => d.code === code);
+const fixed = async code => {
+  const d = trap(code);
+  const fixes = await c.request('textDocument/codeAction', { textDocument: { uri: uri(traps) }, range: d.range, context: { diagnostics: [d] } });
+  return fixes.length === 1 ? applied(text[traps], fixes[0].edit.changes[uri(traps)]) : JSON.stringify(fixes);
+};
+check('markup in a string: its first character by its number', (await fixed('markup-in-string')).includes('(literal "a \\U-003C;b> c" '), await fixed('markup-in-string'));
+check('a character beyond ASCII in a string: by its number', (await fixed('non-ascii')).includes('"caf\\U-00E9;"'), await fixed('non-ascii'));
+check('the children of the root: the element of the document asked for', (await fixed('root-children')).includes("(node-list-length (node-property 'document-element (current-node)))"), await fixed('root-children'));
+{
+  const d = found.find(x => x.code === 'option-2' && x.range.start.line === 23);
+  const fixes = await c.request('textDocument/codeAction', { textDocument: { uri: uri(traps) }, range: d.range, context: { diagnostics: [d] } });
+  check('a keyword without the question mark only the option -2 leaves out', fixes.length === 1 && applied(text[traps], fixes[0].edit.changes[uri(traps)]).includes('(make display-group keep-with-next?: #t)'), [d, fixes]);
+}
+check('a unit others write for the pica', (await fixed('unknown-unit')).includes('font-size: 1pica line-spacing: 2pc'), await fixed('unknown-unit'));
+check('what the definition that hides a class says, and the make it hides it from',
+  /hides the flow object class "paragraph"/.test(trap('hides-class').message) && /the definition in traps\.dsl, line 9, hides the class/.test(trap('hidden-class').message), [trap('hides-class'), trap('hidden-class')]);
+found = await edited(traps, '(make paragraph font-size:', '(make sequence font-size:');
+check('with no make of the class left, the definition that hides it is a note', found.find(d => d.code === 'hides-class').severity === 3 && !found.some(d => d.code === 'hidden-class'), found.filter(d => /class/.test(d.code)));
+
+said = await hover(traps, '"UNREGISTERED::James Clark//Flow Object Class::element"', 9);
+check('a public identifier: what the engine binds to it, under which backend, with what it takes',
+  /flow object class of an extension, bound under -t sgml, -t xml/.test(said) && said.includes('`gi:`') && said.includes('`attributes:`'), said);
+said = await hover(traps, 'letter-spacing: 1pt', 3);
+check('a characteristic declared by one: its kind and its backend', /characteristic of an extension, a length, read under -t pdf/.test(said) && said.includes('(declare-characteristic letter-spacing'), said);
+said = await hover(traps, '(debug size 2)', 2);
+check('a procedure bound by external-procedure', /procedure of an extension, 1 argument/.test(said), said);
+help = await c.request('textDocument/signatureHelp', c.at(traps, ...place(text[traps], '(debug size 2)', 7)));
+check('... and its arguments', help && help.signatures[0].label === '(debug argument1)', help);
+result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::Dazzle//Characteristic::letter-spacing"', 15)));
+check('in a declare-characteristic: the identifiers of the characteristics, each as the whole text of the string',
+  result.items.length === 38 && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::footnote-separator-length' && /a length, read under -t pdf/.test(i.detail)
+    && i.textEdit.newText === i.label && i.textEdit.range.start.character === 40 && i.textEdit.range.end.character === 92), result.items.slice(0, 2));
+result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::James Clark//Flow Object Class::element"', 1)));
+check('in a declare-flow-object-class: those of the classes', result.items.length === 11 && labels(result).includes('UNREGISTERED::Sebastian Rahtz//Flow Object Class::page-footnote'), labels(result));
+result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::James Clark//Procedure::debug"', 1)));
+check('in an external-procedure: the procedures, the standard\'s among them',
+  labels(result).includes('UNREGISTERED::James Clark//Procedure::if-first-page') && labels(result).includes('ISO/IEC 10179:1996//Procedure::car'), result.items.length);
+offer = await offered(traps, '(make element gi: "x" bogus: 1', 22);
+check('in a make of a declared class: what the engine takes for it', offer.includes('gi:') && offer.includes('attributes:') && offer.includes('letter-spacing:') && !offer.includes('left-header:'), offer.slice(0, 8));
+offer = await offered(traps, '(make scroll', 6);
+check('after make: no identifier among the classes', offer.includes('element') && offer.includes('gadget') && !offer.some(l => /UNREGISTERED/.test(l)), offer.filter(l => /UNREG|element|gadget/.test(l)));
+offer = await offered(traps, '(collate (symbol', 2);
+check('in a define-language: what a language is said with', offer.join(' ') === 'collate', offer);
+offer = await offered(traps, '(toupper (', 1);
+check('... all of it', offer.slice().sort().join(' ') === 'collate tolower toupper', offer);
+offer = await offered(traps, '(symbol a)', 1);
+check('... and in its collate', offer.slice().sort().join(' ') === 'element order symbol', offer);
+said = await hover(traps, '(char-ci=? #\\a)', 3);
+check('a comparison the prolog makes out of another procedure', /procedure of the engine, 2 arguments/.test(said) && /prolog/.test(said), said);
+
+// a file without a document type declaration that nothing takes in is not read as SGML
+const raw = join(scratch, 'raw.dsl');
+text[raw] = ';; raw: <b> and AT&T are themselves here\n(root (make simple-page-sequence (literal "<b>bold</b>, AT&T")))\n';
+writeFileSync(raw, text[raw]);
+c.open(raw, text[raw]);
+check('where a file is read as expressions alone, nothing is markup', (await c.problemsOf(raw)).filter(d => /markup/.test(d.code)).length === 0, await c.problemsOf(raw));
+c.notify('textDocument/didClose', { textDocument: { uri: uri(raw) } });
+c.notify('textDocument/didClose', { textDocument: { uri: uri(traps) } });
+rmSync(raw);
+rmSync(traps);
+found = await c.problemsOf(main);
+
 // ---- the protocol -----------------------------------------------------------------------------
 check('a request the server has no answer for is answered with nothing', await c.request('textDocument/inlayHint', { textDocument: { uri: uri(main) } }) === null);
 check('... and one that is none of a document', await c.request('workspace/willRenameFiles', {}) === null);
@@ -402,4 +505,4 @@ if (failed.length) {
   for (const f of failed) console.log('  ' + f.slice(0, 900));
   process.exit(1);
 }
-console.log(`dssslls-features: PASS (${checks} checks: problems as they are typed and their fixes; completion; hover and the arguments of a call; definitions, references, calls and renaming across the files of a specification; the outline; folding, selection, names by meaning; indentation${engine ? "; the engine's own verdict, a PDF and a flow object tree" : ''})`);
+console.log(`dssslls-features: PASS (${checks} checks: problems as they are typed and their fixes; the traps of a file that is read as SGML first; what the engine has beyond the standard; completion; hover and the arguments of a call; definitions, references, calls and renaming across the files of a specification; the outline; folding, selection, names by meaning; indentation${engine ? "; the engine's own verdict, a PDF and a flow object tree" : ''})`);
