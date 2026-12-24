@@ -253,12 +253,13 @@ for (const name of ['char-ci=?', 'char-ci<?', 'char-ci>?', 'char-ci<=?', 'char-c
   if (!p || p.required !== 2 || p.optional !== 0 || p.rest || !p.prolog) failed.push(`${name}: ${JSON.stringify(p)}`);
 }
 
-// a scroll under -t pdf: the server warns that the engine stops at it
+// a scroll under -t pdf: the engine sets what it holds on pages, and the
+// server has no warning of it (it had one while the engine stopped there)
 {
   writeFileSync(join(dir, 'scroll.dsl'), HEAD + '(root (make scroll (make paragraph (literal "a scroll"))))\n');
   const run = spawnSync(engine, ['-t', 'pdf', '-o', join(dir, 'scroll.pdf'), '-d', 'scroll.dsl', 'xml.dcl', 'empty.xml'], { cwd: dir, env: { ...process.env, SP_ENCODING: 'utf-8' } });
-  if (run.status === 0 && !/index out of bounds/.test(run.stderr.toString() + run.stdout.toString()))
-    failed.push('the engine sets a scroll under -t pdf now, and the server still warns of it (scroll-pdf): take the warning out');
+  if (run.status !== 0 || /index out of bounds/.test(run.stderr.toString() + run.stdout.toString()))
+    failed.push(`the engine does not set a scroll under -t pdf (status ${run.status}): ${(run.stderr.toString() + run.stdout.toString()).slice(0, 200)}`);
 }
 
 // what may stand at the top of a specification: every form of the language

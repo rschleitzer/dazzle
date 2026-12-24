@@ -40,7 +40,7 @@ const mem_work = to_wasi(work);
 
 // name, and the directory of its font files as tests/dazzle/pdf/run.sh has it
 const GROUPS = [
-  { fonts: '', documents: ['book', 'goto', 'footnotes'] },
+  { fonts: '', documents: ['book', 'goto', 'footnotes', 'keeps', 'boxes', 'tables', 'numbers'] },
   { fonts: 'fonts', documents: ['fonts', 'kern', 'svg'] },
   { fonts: 'mathfonts', documents: ['math'] },
 ];

@@ -92,6 +92,133 @@ backend's (a length of 0pt: no rule):
 
 Not here: a foot for each column of a column set (the footnotes called in
 one stand across the body of the page), and floats.
+
+What a stylesheet says stays together does. A block with `keep-with-next?:`
+stands on the page of the block behind it and one with
+`keep-with-previous?:` on the page of the block before it -- a heading is
+not the last thing of a page, a caption not the first; of a display group
+that says so it holds for its last block and its first. A paragraph, a
+display group, a table or a box with `keep:` (`'page`, `#t`) goes to the
+next page whole where the rest of this page does not hold it and a whole
+page does; what no page holds is broken where it stands. The head of a
+table stays with the first row of its body.
+
+```scheme
+(element title   (make paragraph keep-with-next?: #t (process-children)))
+(element listing (make paragraph keep: 'page lines: 'asis (process-children)))
+(element caption (make paragraph keep-with-previous?: #t (process-children)))
+```
+
+A box that is displayed (`display?: #t`) is drawn around what it holds: its
+border (`box-type: 'border`, in `line-thickness:` and `color:`), its
+background in `background-color:` (`'background`) or both (`'both`), from
+the start indent to the end indent of the box; what stands in it stands in
+by its own indents and by the spaces before and after it. A page may end
+in a box: its frame is closed there and begins again on the next page, or
+is open at both with `box-open-end?: #t`. A `scroll` is set as the display
+group of what it holds, on pages. A rule of no length is a place and
+nothing drawn.
+
+```scheme
+(element note
+  (make box display?: #t box-type: 'both line-thickness: 0.5pt
+    background-color: (color (color-space "ISO/IEC 10179:1996//Color-Space Family::Device RGB") 0.93 0.93 0.93)
+    start-indent: 12pt end-indent: 12pt space-before: 6pt space-after: 6pt
+    (make paragraph start-indent: 18pt end-indent: 18pt space-before: 4pt space-after: 4pt
+      (process-children))))
+```
+
+A table that goes on to another page has its own lines there: its
+`after-row-border:` under its last row of the page it leaves, its
+`before-row-border:` over its head set again. A row that no page holds is
+set in parts: of every cell as much as the page holds, up to a place where
+one of its lines or blocks begins, the rest under the head on the next
+page, the borders of the cells beside every part. A word that is wider
+than its line, with nothing before it the line could end at, is parted
+where the line ends (the standard leaves that to the formatter; it ran over
+the edge of its column into the next cell).
+
+Page numbers go on behind a page sequence that began them anew
+(`page-number-restart?: #t`, the characteristic of the RTF backend): the
+pages before a text i, ii, iii, the text from 1 through all its chapters.
+And a paragraph with `page-number-once?: #t` leaves out the number of a
+page that says what the number before it in that paragraph says, with what
+stands between the two: an entry of an index says a page once for two of
+its terms on it, and a range that begins and ends on one page as that
+page.
+
+```scheme
+(declare-characteristic page-number-once?
+  "UNREGISTERED::Dazzle//Characteristic::page-number-once?" #f)
+(define (entry word terms)
+  (make paragraph page-number-once?: #t
+    (literal word)
+    (let loop ((rest terms))
+      (if (node-list-empty? rest)
+          (empty-sosofo)
+          (sosofo-append
+            (literal ", ")
+            (with-mode page (process-node-list (node-list-first rest)))
+            (loop (node-list-rest rest)))))))
+(mode page (default (current-node-page-number-sosofo)))
+```
+
+What a simple page sequence holds is set in columns with `page-n-columns:`,
+`page-column-sep:` and `page-balance-columns?:` (those of the RTF backend
+too): so many columns of one width across the body of the page, the last
+page's as high as each other with the third; headers, footers and footnotes
+across the page. A display group in columns of its own, under a heading
+that goes across them, is `column-set:` with `balance-columns?:`.
+
+```scheme
+(element index
+  (make simple-page-sequence
+    page-n-columns: 2 page-column-sep: 18pt page-balance-columns?: #t
+    (process-children)))
+```
+
+A line may end in a word where the patterns of its language part it:
+`hyphenate?: #t` with `language:` (and `country:`), with
+`hyphenation-remain-char-count:` and `hyphenation-push-char-count:` letters
+at least before and behind the hyphen (2 each), and what the engine has for
+a soft hyphen of the document -- `hyphenation-ladder-count:` and the zone,
+the stretch and the next character of its own characteristics -- deciding
+whether a line ends there. The engine carries no patterns. It reads them
+from the directories `DAZZLE_HYPHENATION` names (separated by colons, as
+`DAZZLE_FONTS`): `hyph-<language>-<country>.pat.txt`, else
+`hyph-<language>.pat.txt`, the names in lower case, a pattern a line in
+UTF-8 -- letters with the numbers between them, a dot for an end of the
+word, as TeX has them and as the text files of its `hyph-utf8` collection
+are written --, and beside it `.hyp.txt` with the words that are parted
+otherwise, written with their hyphens. Without such a file for the
+language of a text its words stay whole, and nothing is said. The patterns
+of a language are somebody's work under a licence of their own, each
+language another: whoever sets a text lays the file for it there.
+
+```scheme
+(element para
+  (make paragraph quadding: 'justify
+    hyphenate?: #t language: 'EN country: 'US
+    (process-children)))
+```
+
+```sh
+DAZZLE_HYPHENATION=$HOME/hyphenation dazzle -t pdf -o book.pdf -d book.dsl book.xml
+```
+
+Not here: patterns of any language (the suite has a handful of its own,
+of no language); a word parted across two elements (the part of a word
+that is set otherwise, an emphasis in it, is parted by itself); a word
+that is spelled otherwise where it is parted; a row that cells span
+together with others, set in parts
+(it is set whole, over the foot of the page where it is higher), and in a
+row that is, the alignment of a cell, a height given for the row and the
+frame of a box in a cell; `keep:` for a page where the flow is in columns
+(what stays whole goes to the next column, for `'page` as for `'column`);
+what stays together over more than half a page (the blocks kept with the
+next go along only while they are less than that); a heading at
+the head of a column said again where its block was parted -- a
+stylesheet cannot ask where an area ended.
 An area whose content is too much is told with the page and with where the
 area is on it, so that one of several is told from the others. The exit code
 of a run that sets pages is 1 after any error: one of the document, one of
@@ -115,7 +242,14 @@ is told from the others. A mark in a line of text also says how its
 element sets its text -- the size, where the baseline of that text is in the
 line, slanted or bold --, by the first sequence the element's rule makes, or
 as the text around it where the rule makes none: of an element that has no
-character yet, an editor knows so what one typed into it would look like. A line names the element its paragraph was made
+character yet, an editor knows so what one typed into it would look like.
+The mark of a paragraph that set nothing says it too, of the line that
+paragraph would have -- the size, the baseline, slanted or bold, and how
+high the line would be --, at the place its first line would begin: on
+the page that line would be on, though what follows goes to the next. And
+what sets nothing at the end of a page sequence is marked on the last page
+of that sequence, where nothing of it is set behind it any more.
+A line names the element its paragraph was made
 for, and that is the element whose text the paragraph is: a paragraph a
 rule makes for its element and fills with another element processed in a
 mode (a heading, which the rule of a section makes around its title; the

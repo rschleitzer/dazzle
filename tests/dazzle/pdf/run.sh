@@ -74,6 +74,41 @@
 # called in the head of the pages, and the separator as the stylesheet
 # says it.
 #
+# keeps: what stays together -- a heading with the table behind it, with a
+# listing that stays whole, with a second heading and their paragraph; the
+# head of a table with the first row of its body; a listing on one page
+# where a page holds it, and broken where it stands where none does; a
+# caption that stays with the figure before it (keep-with-previous?); the
+# last paragraph of a group that stays with what follows; a group and a
+# paragraph that stay whole (keep:).
+#
+# boxes: a box that is displayed -- its border, its background, both, the
+# text in it standing in by its own indents and spaces; a box in a box; a
+# heading that stays with the box behind it; one over the end of a page,
+# closed there and beginning again, and one open there (box-open-end?);
+# one that stays whole; boxes in the cells of a table.
+#
+# tables: tables over pages -- the table's own lines under its last row of
+# a page and over its head set again; a word wider than its column parted
+# where its line ends; a row higher than a page set in parts, a listing
+# and a table in its cells.
+#
+# numbers: page numbers and columns -- pages numbered i, ii before the
+# text, a chapter that begins the numbers anew and one that goes on behind
+# it, the contents saying both; an index in two balanced columns
+# (page-n-columns), an entry saying a page once for two terms on it and a
+# range on one page as that page (page-number-once?); a list in three
+# columns under its heading (column-set); a footnote called in the
+# columns, across the page.
+#
+# hyphens: words parted by the patterns of a language (hyphenate?: with
+# language:), read from the directory DAZZLE_HYPHENATION names -- here
+# patterns/, a handful written for the text under a language that is none
+# --: a paragraph whole, parted, with four letters at least on either side
+# of a hyphen, in a language without patterns, with no two hyphens in a
+# row, by the patterns of a country, and ragged; a word parted otherwise
+# than the patterns part it (patterns/hyph-zz.hyp.txt).
+#
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
 # dazzle-net) -- each set with -t canvas and no font files, its page
@@ -138,10 +173,11 @@ fi
 cp "$HERE"/*.sgml "$HERE"/*.dsl "$HERE"/*.png "$HERE"/*.svg "$WORK/"
 cp -R "$HERE/fonts" "$WORK/fonts"
 cp -R "$HERE/mathfonts" "$WORK/mathfonts"
+cp -R "$HERE/patterns" "$WORK/patterns"
 
-run_case() { # name [font directories]
+run_case() { # name [font directories [directories of patterns]]
   local name="$1"
-  ( cd "$WORK" && DAZZLE_FONTS="${2:-}" SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
+  ( cd "$WORK" && DAZZLE_FONTS="${2:-}" DAZZLE_HYPHENATION="${3:-}" SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
       "$OUT" -t pdf -o "$name.out.pdf" -d "$name.dsl" "$name.sgml" 2> "$name.err" )
   local rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -159,7 +195,7 @@ run_case() { # name [font directories]
     exit 1
   fi
 
-  ( cd "$WORK" && DAZZLE_FONTS="${2:-}" SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
+  ( cd "$WORK" && DAZZLE_FONTS="${2:-}" DAZZLE_HYPHENATION="${3:-}" SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
       "$OUT" -t canvas -o "$name.out.json" -d "$name.dsl" "$name.sgml" 2> "$name.canvas.err" )
   rc=$?
   if [ "$rc" -ne 0 ] || [ -s "$WORK/$name.canvas.err" ]; then
@@ -197,6 +233,11 @@ run_case svg fonts
 run_case shapes fonts
 run_case areas
 run_case footnotes
+run_case keeps
+run_case boxes
+run_case tables
+run_case numbers
+run_case hyphens "" patterns
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one

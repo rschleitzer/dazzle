@@ -39,6 +39,12 @@
 //  - a mark names an element of the document, and says where it begins
 //    among the lines of its page: in one of them, or before one -- the
 //    marks in the order the page is read in;
+//  - the mark of a paragraph that set nothing says how it would set its
+//    text: ten numbers, the last how high its line would be, the baseline
+//    in that line as a line of a paragraph like it has it;
+//  - what sets nothing at the end of a page sequence is marked on the
+//    last page of that sequence (origins/ends.sgml), and a rule of no
+//    length draws nothing;
 //  - a mark in a line says how its element sets its text -- the size,
 //    the baseline of that text in the line, slanted or bold --, and no
 //    other mark does; in `all` an emphasis says slanted and an element
@@ -81,7 +87,7 @@ if (!work) {
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [fixtures, 'footnotes', ''], [origins, 'all', ''], [origins, 'cells', ''],
-  [origins, 'rules', ''],
+  [origins, 'rules', ''], [origins, 'ends', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -100,6 +106,10 @@ let total_lines = 0, total_runs = 0, total_characters = 0;
 let moded_lines = 0;
 // the marks in a line, which say how their element sets its text, and those of an emphasis among them
 let said_how = 0, slanted = 0;
+// the marks of paragraphs that set nothing, and those beside a line of a paragraph of their kind
+let said_empty = 0, like_seen = 0;
+// the elements of origins/ends.sgml marked on the page of their chapter
+let ends_marked = 0;
 // the parts of footnotes at the foot of pages, and the footnotes that have more than one
 let note_parts = 0, parted = 0;
 // the rules said, how often one was come to in another way, and the runs that say a rule of their own
@@ -361,7 +371,26 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       if (!(element >= 0 && element < elements.length)) fail(`${at}: a mark of element ${element}, of ${elements.length}`);
       // a mark in a line says how its element sets its text: the size,
       // where the baseline of that text is, and 1 for slanted, 2 for bold
-      if (mark.length !== 6) {
+      // ... and the mark of a paragraph that set nothing says it of the
+      // line that paragraph would have: those three, and how high that
+      // line would be -- its baseline in it, and no line of the page is
+      // that paragraph's
+      if (mark.length === 10) {
+        const high = mark[9], my = mark[2];
+        if (paragraph !== 1 || within !== 0 || !(Number.isInteger(size) && size > 0) || ![0, 1, 2, 3].includes(how)
+          || !(Number.isInteger(high) && high >= size) || !(Number.isInteger(base) && base > my && base <= my + high)
+          || page.lines.some(l => l[6] === element))
+          fail(`${at}: the mark of element ${element}, a paragraph that set nothing, says ${JSON.stringify(mark.slice(6))} of how it would set its text`);
+        else {
+          said_empty++;
+          // (as a line of a paragraph of its kind has it, where the page has one)
+          const like = page.lines.find(l => l[6] >= 0 && l[6] !== element && names[l[6]] === names[element] && l[5].length > 0 && l[7] !== 1);
+          if (like) {
+            like_seen++;
+            if (like[3] !== high || like[4] - like[1] !== base - my) fail(`${at}: the mark of the empty ${names[element]} says a line ${high} high with its baseline ${base - my} down, and a line of a ${names[element]} is ${like[3]} high with it ${like[4] - like[1]} down`);
+          }
+        }
+      } else if (mark.length !== 6) {
         const there = page.lines[line];
         if (mark.length !== 9 || within !== 1 || !(Number.isInteger(size) && size > 0) || ![0, 1, 2, 3].includes(how)
           || !(there && Number.isInteger(base) && base >= there[1] && base <= there[1] + there[3] + size))
@@ -468,6 +497,28 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       });
     });
   }
+  if (name === 'ends') {
+    // What sets nothing at the end of a page sequence -- a paragraph
+    // without content, an element whose rule makes nothing -- is marked
+    // all the same, once, on the last page of its sequence (a chapter a
+    // page here); and a rule of no length is no ink.
+    for (let element = 0; element < elements.length; element++)
+      if (marked.get(element) !== 1) fail(`ends: element ${element} (${names[element]}) is marked ${marked.get(element) || 0} times`);
+    const page_of = e => doc.pages.findIndex(page => page.marks.some(m => m[0] === e));
+    const chapters = names.map((n, e) => n === 'ch' ? e : -1).filter(e => e >= 0);
+    if (chapters.length !== 2 || doc.pages.length !== 2) fail(`ends: ${chapters.length} chapters on ${doc.pages.length} pages`);
+    chapters.forEach((ch, k) => {
+      for (let e = ch; e < (chapters[k + 1] ?? elements.length); e++) {
+        if (page_of(e) !== k) fail(`ends: element ${e} (${names[e]}) of chapter ${k + 1} is marked on page ${page_of(e) + 1}`);
+        else ends_marked++;
+      }
+    });
+    const bare = elements.map((own, e) => names[e] === 'p' && own.length === 0 ? e : -1).filter(e => e >= 0);
+    for (const e of bare)
+      if (doc.pages.flatMap(page => page.marks).find(m => m[0] === e)?.length !== 10) fail(`ends: the mark of the paragraph without content ${e} does not say the line it would have`);
+    const specks = doc.pages.flatMap(page => page.ops).filter(op => op[0] === 'line' && op[1] === op[3] && op[2] === op[4]);
+    if (specks.length > 0) fail(`ends: a rule of no length is drawn: ${JSON.stringify(specks[0])}`);
+  }
   if (name === 'cells') {
     // The cells are made by the rule of their row: the paragraph of a cell
     // is the cell's all the same -- of the one that has text of its own,
@@ -524,4 +575,6 @@ if (failures.length > 0) {
 if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the element its paragraph was made for in a mode'); process.exit(1); }
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
 if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
+if (ends_marked === 0) { console.log('dazzle-origins: FAIL nothing is marked at the end of a page sequence'); process.exit(1); }
+if (said_empty === 0 || like_seen === 0) { console.log(`dazzle-origins: FAIL ${said_empty} marks of paragraphs that set nothing say how they would set their text, ${like_seen} of them beside a line of a paragraph like them`); process.exit(1); }
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
