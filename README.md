@@ -384,9 +384,21 @@ files.write('/work/doc.xml', split);
   null where none came or went), `shift_page` of `web/engine.mjs` moves a
   page that was read, and `pages` of the session are moved when asked
   for.
-  It answers `'whole'` where it cannot be done, and past half a gigabyte
-  more than a setting takes: every changed document read stays in the
-  memory until `set` gives it back.
+  It answers `'whole'` where it cannot be done, and where the changes
+  since the last setting have left half a gigabyte in the memory: every
+  changed document read stays there until `set` gives it back. Its
+  document type does not -- where the declaration is, character for
+  character, the one the run before read, that run's document type is
+  taken and the declaration not read (`declared` of the answer says
+  whether it was): DocBook's is 40 MB and 45 ms of every such run, and
+  most of both where the document is small. And what the changes leave
+  has room of its own, reserved with what a setting takes (`room` of the
+  constructor, less where the memory cannot be had): the memory does not
+  grow by them, and the setting that follows gives all of it back by
+  putting the bytes back, as every setting does -- no new instance, the
+  stylesheet not read again. `left_behind()` says how much it is, for a
+  host that would rather set when the hand rests than at the change that
+  finds the room used up.
 
 Measured as above on the DSSSL standard, a DocBook book of 314 pages with
 the print stylesheets of 1.79: a run of the program's kind 960 ms, a
@@ -395,7 +407,10 @@ pages and 155 ms where a line more moves 250 of them. A book of 154 pages:
 590, 430. A phrase marked or a paragraph gone in the standard: 170 to
 190 ms, one page said or seven; a paragraph split that moves a line onto
 the next page, and with it a hundred pages: 200 ms; a section come in:
-300 ms, every page behind it another. The pages are those of a whole
+300 ms, every page behind it another -- each 45 ms less since the
+document type is not read again (a phrase marked, a paragraph split or
+a section come in where few pages move: 115 ms in the standard, 50 in
+the book of 154 pages). The pages are those of a whole
 setting -- but, for the section that came in, the table of contents and
 the number of the section behind it. `tests/dazzle/session.sh` holds the pages apart
 against the page descriptions of the PDF suite, and against a run of the
@@ -406,10 +421,13 @@ off, in parts of the document and in parts of parts --, each with a key
 behind it. Not here: the layout begins at the first page every time, and
 the changed document is read whole -- most of what such a change still
 takes; a changed
-document read stays in the memory until the next `set` (80 MB for the
-standard), and what is kept of the elements for `change` is 60 MB of a
-setting of it; the session keeps the memory of the largest setting, and
-the bytes of the stylesheet loaded beside it (80 MB for 1.79).
+document read stays in the memory until the next `set` (40 MB for the
+standard, 20 for the book of 154 pages: a dozen changes of the one and
+two dozen of the other fill the room, and the next is a setting, 750 and
+430 ms), and what is kept of the elements for `change` is 60 MB of a
+setting of it; the session keeps the memory of the largest setting, the
+room for the changes -- reserved, and used as far as they get -- and the
+bytes of the stylesheet loaded beside it (80 MB for 1.79).
 
 Building a page takes a [wasi-sdk](https://github.com/WebAssembly/wasi-sdk)
 (`WASI_SDK`, else the last `~/opt/wasi-sdk-*`), whose clang compiles the
@@ -446,7 +464,13 @@ native programs. `tests/dazzle/resident.sh` sets the documents of the PDF
 suite a hundred times each in one instance of the engine and holds the
 memory to what the first rounds took; `tests/dazzle/session.sh` holds a
 document that is edited -- its pages apart, the stylesheet read once, a
-key set from what the engine kept -- against runs of the whole document. With Chrome as well, it drives both pages in headless
+key set from what the engine kept -- against runs of the whole document,
+and the memory over some hundred changes beside a document type of two
+thousand declarations: the document type taken and not read, the memory
+what it was after the first settings, no stylesheet read for the settings
+the session asks for; and without room for what the changes leave, never
+more than a setting, what they may leave and one change, with as much
+reserved for a setting at the end as at the beginning. With Chrome as well, it drives both pages in headless
 Chrome as a reader does (`tests/sgml/page.sh`, `tests/dazzle/page.sh`). A
 suite whose tool is missing is skipped by name.
 

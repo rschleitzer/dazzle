@@ -13,6 +13,7 @@ use opensp.Location.DocSegment
 use opensp.Sd.Sd
 use opensp.Syntax.Syntax
 use opensp.Dtd.Dtd
+use opensp.Dtd.DtdKept
 use opensp.ElementType.ElementType
 use opensp.ElementType.ElementDefinition
 use opensp.ElementType.RankStem
@@ -12677,6 +12678,72 @@ define Parser (host: ref[Page], ps: ref[ParserState]?)
         }
     }
 
+    ; A document type read by the parse before (DtdKept), taken in place of
+    ; reading the declaration: the input stands behind the document type's
+    ; name. True where the text from here is the text that document type was
+    ; read from, to the end of the declaration -- the input is behind it then,
+    ; and nothing of the declaration was parsed; false, and nothing consumed,
+    ; where it is another. Looking ahead only decodes: the window keeps what
+    ; the current token began with.
+    procedure doctype_as_kept(mutable this: Parser, offer: ref[DtdKept]) returns bool
+    {
+        if offer.is_as_left() = false
+            return false
+        let ins ps.current_input()
+        let from ins.get_cur_index()
+        let n offer.text.get_size()
+        if n = 0
+            return false
+        let to from + n
+        var filling true
+        while filling
+        {
+            if ins.get_length() >= to
+                filling := false
+            else if ins.fill() = false
+                filling := false
+        }
+        if ins.get_length() < to
+            return false
+        var i: size_t 0
+        while i < n
+        {
+            var ch: u32 0
+            if ins.window_char(from + i, &ch) = false
+                return false
+            if ch <> offer.text.get(i)
+                return false
+            i := i + 1
+        }
+        ins.advance_to(to)
+        true
+    }
+
+    ; ... and the record this parse leaves for the next: the declaration
+    ; behind the name, from `from` to where the input stands now. The window
+    ; holds it: parse_prolog pinned it when the declaration began.
+    procedure keep_doctype(mutable this: Parser, mutable dtd: ref[Dtd], from: size_t)
+    {
+        let ins ps.current_input()
+        let to ins.get_cur_index()
+        if to <= from
+            return
+        let buf Array[u32]^host()
+        var i from
+        while i < to
+        {
+            var ch: u32 0
+            if ins.window_char(i, &ch) = false
+                return
+            buf.add(ch)
+            i := i + 1
+        }
+        let text StringC^host(buf.get_buffer(), buf.get_length())
+        let kept DtdKept.make(host, dtd, text, ps.get_had_afdr_decl())
+        ps.give_dtd_notes(kept)
+        ps.set_dtd_kept(kept)
+    }
+
     ; parseDoctypeDeclStart (scoped): name -> def/current Dtd; an optional external
     ; identifier (PUBLIC/SYSTEM), then the internal subset (`[ ... ]`), then the
     ; external subset (parsed AFTER the internal one — SGML order), then the MDC.
@@ -12717,9 +12784,33 @@ define Parser (host: ref[Page], ps: ref[ParserState]?)
         ; duplicateDtd (parseDecl.cxx:2136): a document type of this name exists.
         if ps.lookup_dtd(docname) <> null
             this.report1_at(ParserMessages.duplicateDtd(), docname, ps.current_input().token_start_location())
+        ; A host that keeps the engine and sets the document again as it is
+        ; edited: the document type the parse before read is taken where the
+        ; declaration is the one it was read from (DtdKept) -- nothing of it
+        ; is parsed, no message of it said again.
+        let errors_before ps.get_n_errors()
+        let kept_from ps.current_input().get_cur_index()
+        let offered ps.get_dtd_offer()
+        if (offered <> null) and (ps.had_dtd() = false)
+        {
+            let offer offered as ref[DtdKept]
+            if this.doctype_as_kept(offer)
+            {
+                let taken offer.dtd
+                taken.reset_instantiated()
+                ps.set_def_dtd(taken)
+                ps.set_current_dtd(taken)
+                ps.take_dtd_notes(offer)
+                ps.set_dtd_kept(offer)
+                ps.set_phase(PHASE_DECL_SUBSET)
+                ps.end_dtd()
+                return true
+            }
+        }
         ; the FIRST document type declared is the base (Dtd ctor arg,
         ; ParserState.cxx:201: dtd_.size() == 0).
-        let dtd Dtd.make(host, docname, ps.had_dtd() = false)
+        let first_dtd ps.had_dtd() = false
+        let dtd Dtd.make(host, docname, first_dtd)
         ps.set_def_dtd(dtd)
         ps.set_current_dtd(dtd)
         this.insert_include_entities(dtd)
@@ -12999,6 +13090,16 @@ define Parser (host: ref[Page], ps: ref[ParserState]?)
         {
             let allow_mdc AllowedParams.a1(host, P_MDC)
             let mdc_ok this.parse_param(allow_mdc, decl_input_level, parm)
+            if mdc_ok = false
+                return true
+        }
+        ; (for the next parse of this document, where a host asks for it:
+        ; the one document type of a declaration that was read without a
+        ; message, the input where it was when the declaration began)
+        if ps.get_dtd_keep() and first_dtd and (has_ext or has_internal) and (has_data_entity = false) and (subset_gen_failed = false)
+        {
+            if (ps.get_n_errors() = errors_before) and (ps.get_input_level() = decl_input_level)
+                this.keep_doctype(dtd, kept_from)
         }
         true
     }
@@ -15193,7 +15294,16 @@ define Parser (host: ref[Page], ps: ref[ParserState]?)
                     ; when the DOCUMENT itself ended inside the subset: that path
                     ; is allDone() (documentEndDtdSubset already reported, the
                     ; input stack popped), with no giveUp.
-                    if this.parse_doctype_decl_start(base_dir, prolog_mdo_loc) = false
+                    ; (a host that keeps the engine takes the declaration's
+                    ; text when it has ended, Parser.keep_doctype: the
+                    ; window keeps it until then)
+                    let decl_src ps.current_input()
+                    if ps.get_dtd_keep() and (decl_src <> null)
+                        decl_src.pin_window()
+                    let decl_ok this.parse_doctype_decl_start(base_dir, prolog_mdo_loc)
+                    if decl_src <> null
+                        decl_src.unpin_window()
+                    if decl_ok = false
                     {
                         if ps.current_input() <> null
                         {
@@ -19736,6 +19846,7 @@ define Parser (host: ref[Page], ps: ref[ParserState]?)
         ps.set_output_flags(output_flags)
         ps.set_msg_fd(msg_fd)
         ps.set_msg_hold(em_cfg.msg_hold)
+        ps.set_dtd_offer(em_cfg.dtd_offer, em_cfg.dtd_keep)
         ps.set_coalesce_data(em_cfg.coalesce_data)
         ; esis_fd -2: the caller wants no ESIS at all (onsgmls -s)
         ps.set_esis_discard(esis_fd = (0 - 2))

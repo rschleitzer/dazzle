@@ -8,7 +8,9 @@
 # document: the pages apart of the documents of the pdf suite, keys drawn
 # by chance in tests/dazzle/session/keys.sgml, each set from what the
 # engine kept, and changes that are more than text in sections.sgml, each
-# set with what it kept. tests/dazzle/session.mjs has what is checked. KEYS sets
+# set with what it kept; and the memory over some hundred changes beside a
+# document type of two thousand declarations, with room for what they leave
+# and without. tests/dazzle/session.mjs has what is checked. KEYS sets
 # another number of keys.
 #
 # Needs a wasi-sdk and node; SKIPPED by name without either.

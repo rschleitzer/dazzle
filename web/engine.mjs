@@ -96,7 +96,18 @@ export class Engine {
 //    are taken and given back first, so that is behind everything in use).
 //    A run that needs more makes the memory grow behind what the bytes
 //    know of; the next set() then begins anew, with a new instance and as
-//    much reserved as was needed.
+//    much reserved as a SETTING needed -- what the memory was when set()
+//    returned, not what it is now: every change() since has left what it
+//    read behind that (see there), and reserving for that as well made
+//    each new instance larger than the one before until there was no
+//    memory to give it.
+//  - What the changes leave has ROOM of its own, reserved with what a
+//    setting takes (`room` bytes, half a gigabyte unless the constructor
+//    is told another; less where the memory cannot be had): as long as
+//    they stay in it the memory does not grow, and the next set() gives
+//    all of it back by putting the bytes back -- no new instance, the
+//    stylesheet not read again. Reserved is not used: the pages of a
+//    memory nothing was written to are not there.
 //  - type() is for the time between a key and the next set(): it is what
 //    the pages are if the stylesheet makes of the new text what it made of
 //    the old. set() says what they are.
@@ -162,17 +173,30 @@ function same(a, b) {
 }
 
 export class Session {
-  constructor(module, { env = {}, cwd = '/', files = new MemoryFiles(), reserve = 64 << 20 } = {}) {
+  constructor(module, { env = {}, cwd = '/', files = new MemoryFiles(), reserve = 64 << 20, room = 512 << 20 } = {}) {
     this.files = files;
     this.cwd = cwd;
     this.library = new Library(module, { name: 'dazzle', env, cwd, files });
     this.reserve = reserve;
+    // how much the changes between two settings may leave behind, and how
+    // much of that was reserved for them (`roomy`)
+    this.room = room;
+    this.roomy = 0;
+    // where what is reserved begins; where the memory in use ended after
+    // the last setting and where it ends now, as the allocator says it;
+    // the most one change added
+    this.end = 0;
+    this.set_top = 0;
+    this.top = 0;
+    this.step = 0;
     // the arguments the stylesheet was loaded for, the memory as it was
     // then and how large; whether a run has been since
     this.key = null;
     this.bytes = null;
     this.size = 0;
     this.run_since = false;
+    // the memory when the last set() returned: what a setting takes
+    this.set_size = 0;
     // how often the stylesheet was read
     this.prepared = 0;
     // the pages as they were said last (`pages`), and what they share; of
@@ -187,6 +211,22 @@ export class Session {
 
   memory_bytes() {
     return this.library.memory_bytes();
+  }
+
+  // The bytes the changes since the last set() left in the memory, which
+  // that set() gives back; change() answers 'whole' when they are more than
+  // it may leave. A host that would rather set when it has the time than
+  // at the change that finds the room used up asks here.
+  left_behind() {
+    return this.library.instance && this.bytes ? Math.max(0, this.top - this.set_top) : 0;
+  }
+
+  // where the memory in use ends: where the allocator would lay a megabyte
+  // more (0: it cannot be asked). A megabyte free below that is not seen,
+  // so this may say less than is in use -- never more.
+  async #top() {
+    const asked = await this.library.call('dazzle_reserve', 1 << 20);
+    return asked.status === 0 ? asked.value >>> 0 : 0;
   }
 
   // forget the pages said: the next set() says all of them
@@ -282,9 +322,15 @@ export class Session {
     this.typable = false;
     const key = args.slice(0, -1).join('\0');
     let said = '';
+    // (the memory grew: by the last setting, which then needs more reserved
+    // -- or by the changes since, which need nothing but a new instance)
     const grown = this.bytes && this.library.instance && this.library.memory_bytes() > this.size;
-    if (grown) this.reserve = Math.max(this.reserve, Math.ceil((this.library.memory_bytes() - this.bytes.length) * 1.25));
-    if (!this.bytes || key !== this.key || !this.library.instance || grown) {
+    if (grown && this.set_size > this.size) this.reserve = Math.max(this.reserve, Math.ceil((this.set_size - this.bytes.length) * 1.25));
+    // (or it did not grow, and the last setting kept more than was reserved
+    // for one: it took that from the room of the changes)
+    const cramped = this.bytes && this.library.instance && key === this.key && this.set_top - this.end > this.reserve;
+    if (cramped) this.reserve = Math.max(this.reserve, Math.ceil((this.set_top - this.end) * 1.25));
+    if (!this.bytes || key !== this.key || !this.library.instance || grown || cramped) {
       // the stylesheet is read, in an instance of its own
       this.bytes = null;
       this.library.drop();
@@ -295,7 +341,15 @@ export class Session {
         return { status: loaded.status !== 0 ? loaded.status : loaded.value, stdout: loaded.stdout, stderr: loaded.stderr, head: '', count: 0, changed: [] };
       }
       said = loaded.stderr;
-      const behind = await this.library.call('dazzle_reserve', this.reserve);
+      // (what a setting takes, and room for what the changes leave -- half
+      // of it, a quarter, none, where the memory cannot be had)
+      let behind, roomy = Math.max(0, Math.min(this.room, 0x7fff0000 - this.reserve));
+      for (;;) {
+        behind = await this.library.call('dazzle_reserve', this.reserve + roomy);
+        if (behind.status !== 0 || behind.value >>> 0 !== 0 || roomy === 0) break;
+        roomy = roomy > (32 << 20) ? roomy >>> 1 : 0;
+      }
+      this.roomy = roomy;
       const end = behind.status === 0 ? behind.value >>> 0 : 0;
       if (end === 0) {
         this.library.drop();
@@ -304,6 +358,10 @@ export class Session {
       const memory = this.library.instance.exports.memory;
       this.bytes = new Uint8Array(memory.buffer, 0, Math.min(end + 4096, memory.buffer.byteLength)).slice();
       this.size = memory.buffer.byteLength;
+      this.end = end;
+      this.set_size = 0;
+      this.set_top = this.top = end;
+      if (key !== this.key) this.step = 0;
       this.key = key;
       this.prepared++;
     } else if (this.run_since)
@@ -315,6 +373,8 @@ export class Session {
       this.bytes = null;
       return { status: run.status, stdout: run.stdout, stderr: said + run.stderr, head: '', count: 0, changed: [] };
     }
+    this.set_size = this.library.memory_bytes();
+    this.set_top = this.top = await this.#top();
     const read = run.value === 0 ? this.#read() : null;
     if (!read) return { status: run.value !== 0 ? run.value : 'no page description', stdout: run.stdout, stderr: said + run.stderr, head: '', count: 0, changed: [] };
     this.typable = true;
@@ -341,11 +401,18 @@ export class Session {
   // The pages are those of a whole setting where an element that did not
   // change is made into what it was made into before; a number that counts
   // on behind what came in is not, and `set` says what it is. Every such
-  // run leaves what it read in the memory (it is given back by the next
-  // `set`): past `most` bytes more than a setting takes, the answer is
-  // 'whole'.
-  async change(args, { parent, at, was, now }, { most = 512 << 20 } = {}) {
-    if (!this.typable || !this.library.instance || this.library.memory_bytes() > this.size + most) return { status: 'whole', stdout: '', stderr: '' };
+  // run leaves what it read in the memory -- the document, not its
+  // document type: where the declaration is the one the run before read,
+  // that run's is taken (`declared` of the answer is false then) --, and
+  // the next `set` gives it back. The answer is 'whole' where the changes
+  // since the last setting have left more than `most` bytes (the
+  // session's `room` unless told another), and, as long as that is no
+  // more than the room reserved, where a change like the largest so far
+  // would not fit into what is left of it: the setting that follows then
+  // needs no new instance. `left_behind()` says how far that is.
+  async change(args, { parent, at, was, now }, { most = this.room } = {}) {
+    if (!this.typable || !this.library.instance || this.left_behind() > most) return { status: 'whole', stdout: '', stderr: '' };
+    if (most <= this.roomy && (this.library.memory_bytes() > this.size || this.top + this.step + (this.step >>> 1) > this.size)) return { status: 'whole', stdout: '', stderr: '' };
     this.typable = false;
     const run = await this.library.call('dazzle_change', this.#lay(args).at, args.length, parent, at, was, now);
     if (run.status !== 0) {
@@ -360,11 +427,15 @@ export class Session {
     if (!read) return { status: 'whole', stdout: run.stdout, stderr: run.stderr };
     this.typable = true;
     const resumed = (await this.library.call('dazzle_resumed')).value === 1;
+    const declared = (await this.library.call('dazzle_declared')).value !== 1;
+    const top = await this.#top();
+    this.step = Math.max(this.step, top - this.top);
+    this.top = Math.max(this.top, top);
     if (shift) {
       const said = new Set(read.changed.map(([number]) => number));
       for (let i = 0; i < this.held.length; i++) if (!said.has(i)) (this.moves[i] ??= []).push(shift);
     }
-    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, shift, ...read };
+    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, declared, shift, ...read };
   }
 
   async type(element, from, count, text) {
