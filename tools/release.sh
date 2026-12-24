@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/release.sh — the programs of this repository as one archive for the
-# system it runs on: dazzle and onsgmls, each built with a profile.
+# system it runs on: dazzle and onsgmls, each built with a profile, and
+# dssslls, the language server.
 #
 #   tools/release.sh [outdir]          # default dist/
 #
@@ -40,7 +41,19 @@
 #      checkout's generated files byte for byte (they are checked in there),
 #      and pass every dazzle suite of this repository; the profiled onsgmls
 #      must write the ESIS the instrumented one wrote, byte for byte
-#   6. packs dazzle, onsgmls and the licence, with a checksum beside the archive
+#      dssslls is built last, optimised and without a profile -- an editor
+#      waits for it by the key, not by the minute --, and must say what it
+#      knows of the language (`dssslls --knowledge`)
+#   6. packs the three programs with what a first run needs beside them:
+#        LICENSE, VERSION   the licence, and what this build is
+#        README.txt         what lies in the archive, in a dozen lines
+#        xml.dcl            the SGML declaration for XML: the first file on
+#                           the command line of every run on an XML document
+#        dsssl/             the catalog and the three DTDs that read a
+#                           stylesheet, with the prolog -- dazzle carries
+#                           them and needs no file; onsgmls and any other
+#                           SGML tool that is to read a stylesheet do
+#      with a checksum beside the archive
 #
 # The archive is named dazzle-<day>-<commit>-<system>: a version of the
 # packages is published with a release and worked on in between, so the day
@@ -49,6 +62,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+# compiling the engine recurses deeper than the default stack holds
+ulimit -s 65520 2> /dev/null || true
 OUT="${1:-dist}"
 case "$OUT" in /*) ;; *) OUT="$ROOT/$OUT" ;; esac
 
@@ -91,8 +106,10 @@ fi
 [ "$os" = linux ] && [ "$arch" = arm64 ] && arch=aarch64
 SYSTEM="${RELEASE_SYSTEM:-$os-$arch}"
 
-DAY="$(git log -1 --format=%cd --date=format:%Y-%m-%d)"
-COMMIT="$(git rev-parse --short=7 HEAD)"
+# the day and the commit: asked of git, or said by a build that has the tree
+# without its history (RELEASE_DAY, RELEASE_COMMIT)
+DAY="${RELEASE_DAY:-$(git log -1 --format=%cd --date=format:%Y-%m-%d)}"
+COMMIT="${RELEASE_COMMIT:-$(git rev-parse --short=7 HEAD)}"
 STAMP="$DAY-$COMMIT"
 NAME="dazzle-$STAMP-$SYSTEM"
 
@@ -180,6 +197,12 @@ stale=$(grep -c 'profile data may be out of date\|function control flow change d
 stale=$(grep -c 'profile data may be out of date\|function control flow change detected' "$W/onsgmls-build.log" || true)
 [ "$stale" = 0 ] || { echo "release: FAIL — $stale warnings of a profile that does not fit onsgmls"; exit 1; }
 
+# the language server: the engine is linked into it, stamped as above
+echo "release: dssslls"
+DSSSLLS="packages/dssslls/$(tools/version.sh dssslls)/programs/dssslls.scaly"
+"$SCALY" build "$DSSSLLS" --release -o "$W/dssslls$EXE" > "$W/dssslls-build.log" 2>&1 \
+  || { tail -20 "$W/dssslls-build.log"; echo "release: FAIL — the build of dssslls"; exit 1; }
+
 # 5. the checks
 said="$("$W/dazzle$EXE" -v < /dev/null 2>&1 | head -1 | sed 's/.*:I: //')"
 [ "$said" = "\"dazzle\" version \"$V $DAY $COMMIT\"" ] || { echo "release: FAIL — the program says: $said"; exit 1; }
@@ -194,6 +217,14 @@ for e in "$W/esis-train"/*.esis; do
   cmp -s "$e" "$W/esis-check/$(basename "$e")" || { echo "release: FAIL — the profiled onsgmls writes another ESIS for $(basename "$e" .esis)"; exit 1; }
 done
 unset SP_LINE_TERM
+echo "release: checking — dssslls says what it knows"
+"$W/dssslls$EXE" --knowledge > "$W/knowledge.json" 2> "$W/knowledge.err" < /dev/null \
+  || { tail -5 "$W/knowledge.err"; echo "release: FAIL — dssslls --knowledge"; exit 1; }
+# the answer names the three kinds it asked the engine for, and the engine's
+# own extensions among them
+for word in '"names"' '"extensions"' '"flow-object-classes"' 'simple-page-sequence' 'UNREGISTERED::'; do
+  grep -q -- "$word" "$W/knowledge.json" || { echo "release: FAIL — dssslls --knowledge says nothing of $word"; exit 1; }
+done
 echo "release: checking — the suites"
 failed=""
 for d in cli coding engine flowobj fot framemark grove html mif pdf prims rtf specarena tex; do
@@ -207,8 +238,28 @@ done
 [ -z "$failed" ] || { echo "release: FAIL — suites:$failed"; exit 1; }
 
 # 6. the archive
-mkdir -p "$OUT" "$W/$NAME"
-cp "$W/dazzle$EXE" "$W/onsgmls$EXE" LICENSE "$W/$NAME/"
+mkdir -p "$OUT" "$W/$NAME/dsssl"
+cp "$W/dazzle$EXE" "$W/onsgmls$EXE" "$W/dssslls$EXE" LICENSE upstream/pubtext/xml.dcl "$W/$NAME/"
+cp upstream/dsssl/catalog upstream/dsssl/dsssl.dtd upstream/dsssl/style-sheet.dtd upstream/dsssl/fot.dtd upstream/dsssl/builtins.dsl "$W/$NAME/dsssl/"
+cat > "$W/$NAME/README.txt" <<'README'
+dazzle -- a DSSSL engine, an SGML and XML parser, and a language server for
+DSSSL stylesheets. https://github.com/rschleitzer/dazzle
+
+  dazzle     the engine: dazzle -t pdf -o out.pdf -d style.dsl xml.dcl document.xml
+  onsgmls    the parser: onsgmls xml.dcl document.xml writes the document's ESIS
+  dssslls    the language server, started by an editor (the extension for
+             Visual Studio Code of the same release brings it along)
+  xml.dcl    the SGML declaration for XML: name it before an XML document
+  dsssl/     the catalog and the DTDs that read a stylesheet. dazzle carries
+             them; they are here for onsgmls and other SGML tools
+             (SGML_CATALOG_FILES=<this directory>/dsssl/catalog)
+  VERSION    what this build is; `dazzle -v` says the same
+  LICENSE    the licence
+
+The programs need nothing beside them and may lie anywhere: put them into a
+directory of your PATH. install.sh and install.ps1 of the repository do that.
+README
+
 # the pdf package the programs were built with, by the git tree of its
 # version directory -- what packages/pdf/published in its repository names
 # for the version. The tree and not a commit: the same files give the same

@@ -29,7 +29,9 @@ async function kept(program) {
 export const uri = path => pathToFileURL(path).href;
 
 export class Client {
-  constructor(program, args = []) {
+  // `how`: what the server is started with otherwise -- its directory, its
+  // environment
+  constructor(program, args = [], how = {}) {
     this.buffer = Buffer.alloc(0);
     this.waiting = new Map();
     this.next = 1;
@@ -44,7 +46,7 @@ export class Client {
       this.exited = new Promise(resolve => { this.ended = resolve; });
       return;
     }
-    this.server = spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.server = spawn(program, args, { ...how, stdio: ['pipe', 'pipe', 'inherit'] });
     this.exited = new Promise(resolve => this.server.on('exit', resolve));
     this.server.stdout.on('data', chunk => {
       this.buffer = Buffer.concat([this.buffer, chunk]);

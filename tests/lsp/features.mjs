@@ -362,6 +362,7 @@ text[traps] = `<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style She
 (declare-characteristic letter-spacing "UNREGISTERED::Dazzle//Characteristic::letter-spacing" 0pt)
 (define debug (external-procedure "UNREGISTERED::James Clark//Procedure::debug"))
 (define (paragraph text) text)
+(define (twice-as one other) (string-append one other))
 (define size (actual-font-size))
 (define plain (style space-before: 3pt font-size: 12pt))
 ;; see <xref>, AT&T and &version;
@@ -377,6 +378,7 @@ text[traps] = `<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style She
     (make paragraph font-size: (inherited-font-size) (literal (number->string (inherited-font-size))) (literal (inherited-attribute-string "x")))
     (literal (if (char-ci=? #\\a) "one" <![CDATA[(if (char<? #\\a #\\b) "other" "<b>")]]> (if (string<? "a" "b") "third" "")))
     (make display-group keep-with-next: #t)
+    (literal (twice-as "a" <![CDATA[ "<b>" ]]>) (twice-as <!-- the first --> "a" "b") (twice-as "a" <![CDATA[ "<b>" ]]> "c"))
     (vector-ref (vector 1 2) 0)))
 (define-language latin
   (collate (symbol a) (order (a)))
@@ -387,9 +389,9 @@ c.open(traps, text[traps]);
 found = await c.problemsOf(traps);
 const trapped = found.filter(d => d.severity < 4).map(d => `${d.code}@${d.range.start.line + 1}/${d.severity}`).sort().join(' ');
 check('each trap by its code, at its line, as heavy as the engine takes it',
-  trapped === ['arguments@20/1', 'arguments@23/1', 'comment-dashes@4/1', 'hidden-class@22/1', 'hides-class@9/2', 'markup-in-code@23/1', 'markup-in-comment@12/1', 'markup-in-comment@12/1', 'markup-in-comment@12/2',
-    'markup-in-string@18/1', 'markup-in-string@18/1', 'no-characteristic@20/2', 'non-ascii@18/3', 'option-2@16/2', 'option-2@24/2', 'option-2@25/2', 'option-2@25/2', 'reader-outside@10/2', 'reader-outside@22/2',
-    'root-children@19/2', 'style-not-inherited@11/2', 'unknown-extension@6/3', 'unknown-unit@16/1'].sort().join(' '), trapped);
+  trapped === ['arguments@21/1', 'arguments@24/1', 'arguments@26/1', 'comment-dashes@4/1', 'hidden-class@23/1', 'hides-class@9/2', 'markup-in-code@24/1', 'markup-in-comment@13/1', 'markup-in-comment@13/1', 'markup-in-comment@13/2',
+    'markup-in-string@19/1', 'markup-in-string@19/1', 'no-characteristic@21/2', 'non-ascii@19/3', 'option-2@17/2', 'option-2@25/2', 'option-2@27/2', 'option-2@27/2', 'reader-outside@11/2', 'reader-outside@23/2',
+    'root-children@20/2', 'style-not-inherited@12/2', 'unknown-extension@6/3', 'unknown-unit@17/1'].sort().join(' '), trapped);
 const trap = code => found.find(d => d.code === code);
 const fixed = async code => {
   const d = trap(code);
@@ -400,9 +402,17 @@ check('markup in a string: its first character by its number', (await fixed('mar
 check('a character beyond ASCII in a string: by its number', (await fixed('non-ascii')).includes('"caf\\U-00E9;"'), await fixed('non-ascii'));
 check('the children of the root: the element of the document asked for', (await fixed('root-children')).includes("(node-list-length (node-property 'document-element (current-node)))"), await fixed('root-children'));
 {
-  const d = found.find(x => x.code === 'option-2' && x.range.start.line === 23);
+  const d = found.find(x => x.code === 'option-2' && x.range.start.line === 24);
   const fixes = await c.request('textDocument/codeAction', { textDocument: { uri: uri(traps) }, range: d.range, context: { diagnostics: [d] } });
   check('a keyword without the question mark only the option -2 leaves out', fixes.length === 1 && applied(text[traps], fixes[0].edit.changes[uri(traps)]).includes('(make display-group keep-with-next?: #t)'), [d, fixes]);
+}
+{
+  // (the two ends of a marked section around a string, and a comment, are no arguments)
+  const counted = found.filter(d => d.code === 'arguments' && d.range.start.line === 25);
+  check('markup between the arguments of a call is none of them: two are two, with a marked section or a comment among them, and three are one too many',
+    counted.length === 1 && /"twice-as" takes 2 arguments, here are 3/.test(counted[0].message) && counted[0].range.start.character > 80, counted);
+  help = await c.request('textDocument/signatureHelp', c.at(traps, ...place(text[traps], '<![CDATA[ "<b>" ]]>) (twice-as', 12)));
+  check('... and behind the beginning of the section the caret is in the second', help && help.activeParameter === 1, help);
 }
 check('a unit others write for the pica', (await fixed('unknown-unit')).includes('font-size: 1pica line-spacing: 2pc'), await fixed('unknown-unit'));
 check('what the definition that hides a class says, and the make it hides it from',

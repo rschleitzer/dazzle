@@ -7,10 +7,25 @@ program of this repository written in Scaly (`packages/dssslls`) and does
 everything else. Any editor that speaks the Language Server Protocol can
 start it the same way.
 
+## Installing it
+
+A [release](https://github.com/rschleitzer/dazzle/releases) of dazzle has
+the extension as a package for each system, with the language server and
+the engine of that system in it:
+
+    code --install-extension dsssl-<version>-<target>.vsix
+
+`<target>` is `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
+`win32-x64` or `win32-arm64`. Nothing else is needed. `dsssl-<version>.vsix`
+is the package without a program, for any other system: it starts the
+`dssslls` and the `dazzle` of the PATH. The programs are not signed; the
+README of the repository says under "Install" what that means.
+
 ## What it needs
 
-- `dssslls` and, for checking and building, `dazzle`: on the PATH, or named
-  in the settings `dsssl.server` and `dsssl.engine`.
+- `dssslls` and, for checking and building, `dazzle`: the ones a package
+  for a system brought along in `bin/`, else those on the PATH -- or
+  whatever the settings `dsssl.server` and `dsssl.engine` name.
 - `vscode-languageclient` beside the entry: `npm ci` in this directory
   fetches it and what it needs, eight packages from the npm registry, each
   as `package-lock.json` pins it.
@@ -41,5 +56,7 @@ The problem matcher `$dazzle` reads the engine's messages:
 
 `npx @vscode/vsce package` in this directory writes `dsssl-<version>.vsix`,
 which `code --install-extension` takes. The server is not in it: it is built
-for the machine it runs on. `tests/lsp/vscode.sh` runs the extension in a
+for the machine it runs on. `tools/release-vsix.sh` writes the packages of a
+release: for each archive of the programs that lies in a directory, one with
+`--target` and that archive's `dssslls`, `dazzle` and `xml.dcl` in `bin/`. `tests/lsp/vscode.sh` runs the extension in a
 Visual Studio Code named to it, with a profile of its own.

@@ -1,6 +1,8 @@
 ; server.scaly - the messages of the protocol, each answered.
 
 use scaly.os.File
+use scaly.memory.root_pages.getenv
+use scaly.memory.runtime.unlink
 use scaly.os.Stopwatch
 use json.Value.JsonValue
 use json.Value.JsonParsed
@@ -19,9 +21,11 @@ use dssslls.assist
 use dssslls.dtd
 use dssslls.calls
 
-procedure popen(command: pointer[const_char], mode: pointer[const_char]) returns pointer[void] extern
-procedure pclose(stream: pointer[void]) returns i32 extern
-procedure fread(mutable data: pointer[u8], size: c_size, count: c_size, stream: pointer[void]) returns c_size extern
+; The engine is started by the C library's `system`, which every system has
+; under that name, and what it says is read from a file: a pipe to a program
+; is `popen` on one system and `_popen` on another, and one source serves
+; them all.
+procedure system(command: pointer[const_char]) returns i32 extern
 
 define server
 {
@@ -399,19 +403,36 @@ define server
     }
 
     ; a path of the settings: as it is, or from the folder of the workspace
-    function absolute(ws: ref[Workspace], path: Slice[u8]) returns String
+    procedure absolute(ws: ref[Workspace], path: Slice[u8]) returns String
     {
-        if (path.length > 0) and (path[0] = 0x2F)
-            return String(path)
+        let name tx.canonical(path)
+        if tx.is_absolute(name.as_slice())
+            return name
         if ws.folder.get_length() = 0
-            return String(path)
-        tx.resolve(ws.folder.as_slice(), path)
+            return name
+        tx.resolve(ws.folder.as_slice(), name.as_slice())
     }
 
     ; ---- the engine ------------------------------------------------------------
 
-    procedure quoted(mutable sb: ref[StringBuilder], s: Slice[u8])
+    ; an argument of a command line, for the shell `system` hands it to:
+    ; between apostrophes, and between quotation marks for cmd.exe
+    procedure quoted(mutable sb: ref[StringBuilder], s: Slice[u8], msdos: bool)
     {
+        if msdos
+        {
+            sb.append(0x22 as char)
+            var j: size_t 0
+            while j < s.length
+            {
+                ; a file name holds no quotation mark there
+                if s[j] <> 0x22
+                    sb.append(s[j] as char)
+                j := j + 1
+            }
+            sb.append(0x22 as char)
+            return
+        }
         sb.append "'"
         var i: size_t 0
         while i < s.length
@@ -425,6 +446,52 @@ define server
         sb.append "'"
     }
 
+    ; a name with the backslashes cmd.exe wants in the directory it changes
+    ; to and in the program it starts
+    function backslashed(path: Slice[u8]) returns String
+    {
+        var sb StringBuilder()
+        var i: size_t 0
+        while i < path.length
+        {
+            if path[i] = 0x2F
+                sb.append(0x5C as char)
+            else
+                sb.append(path[i] as char)
+            i := i + 1
+        }
+        sb.to_string()
+    }
+
+    ; a file of this process alone, for what a program it starts says
+    procedure scratch_file(mutable ws: ref[Workspace], msdos: bool) returns String
+    {
+        var dir getenv("TMPDIR")
+        if dir = null
+            dir := getenv("TEMP")
+        if dir = null
+            dir := getenv("TMP")
+        var sb StringBuilder()
+        if dir <> null
+        {
+            let d String(dir)
+            sb.append(tx.spelled(d.as_slice(), msdos))
+        }
+        else
+            sb.append "/tmp"
+        var mark 0
+        let here (&mark) as size_t
+        ws.started := ws.started + 1
+        sb.append "/dssslls-"
+        sb.append(((scaly_eio_now_ns() / 1000) % 1000000007) as int)
+        sb.append "-"
+        sb.append((here % 1000000007) as int)
+        sb.append "-"
+        sb.append(ws.started)
+        sb.append ".out"
+        sb.to_string()
+    }
+
     ; The engine run on the configured document with the specification of a
     ; file: what it said is kept as findings, and answered as text. `backend`
     ; is what follows -t; with `keep` the output is written beside the main
@@ -433,16 +500,32 @@ define server
     {
         if ws.document.get_length() = 0
             return "no document is configured (dsssl.document)"
+        let msdos tx.msdos()
         let at ws.sheet_of(file)
         let sheet ws.fresh(at)
         let root ws.file(sheet.root)
         let dir tx.directory_of(root.path.as_slice())
         let document server.absolute(ws, ws.document.as_slice())
+        let said_in server.scratch_file(ws, msdos)
         var sb StringBuilder()
-        sb.append "cd "
-        server.quoted(&sb, dir)
-        sb.append " && SP_ENCODING=utf-8 "
-        server.quoted(&sb, ws.engine.as_slice())
+        if msdos
+        {
+            ; cmd.exe: the drive with the directory, the variable for this
+            ; line's programs alone (no space before the &&: it would be
+            ; part of the value)
+            sb.append "cd /d "
+            server.quoted(&sb, server.backslashed(dir).as_slice(), true)
+            sb.append " && set SP_ENCODING=utf-8&& "
+            let program tx.canonical(ws.engine.as_slice())
+            server.quoted(&sb, server.backslashed(program.as_slice()).as_slice(), true)
+        }
+        else
+        {
+            sb.append "cd "
+            server.quoted(&sb, dir, false)
+            sb.append " && SP_ENCODING=utf-8 "
+            server.quoted(&sb, ws.engine.as_slice(), false)
+        }
         sb.append " -t "
         sb.append backend
         sb.append " -o "
@@ -453,41 +536,35 @@ define server
             out.append "."
             out.append backend
         }
+        else if msdos
+            out.append "NUL"
         else
             out.append "/dev/null"
         let target out.to_string()
-        server.quoted(&sb, target.as_slice())
+        server.quoted(&sb, target.as_slice(), msdos)
         sb.append " -d "
-        server.quoted(&sb, root.path.as_slice())
+        server.quoted(&sb, root.path.as_slice(), msdos)
         sb.append " "
         if ws.declaration.get_length() > 0
         {
             let declaration server.absolute(ws, ws.declaration.as_slice())
-            server.quoted(&sb, declaration.as_slice())
+            server.quoted(&sb, declaration.as_slice(), msdos)
             sb.append " "
         }
-        server.quoted(&sb, document.as_slice())
+        server.quoted(&sb, document.as_slice(), msdos)
+        sb.append " > "
+        if msdos
+            server.quoted(&sb, server.backslashed(said_in.as_slice()).as_slice(), true)
+        else
+            server.quoted(&sb, said_in.as_slice(), false)
         sb.append " 2>&1"
         let command sb.to_string()
-        let stream popen(command.to_c_string(), "r")
-        if stream = null
+        let status system(command.to_c_string())
+        if File.exists(said_in) = false
             return "the engine could not be started"
-        var said StringBuilder()
-        var buffer u8[4096]
-        while true
-        {
-            let got fread(&buffer[0], 1, 4096, stream) as size_t
-            if got = 0
-                break
-            var i: size_t 0
-            while i < got
-            {
-                said.append(buffer[i] as char)
-                i := i + 1
-            }
-        }
-        let status pclose(stream)
-        let text said.to_string()
+        let said File.read_to_string(said_in)
+        unlink(said_in.to_c_string())
+        let text tx.spelled(said.as_slice(), msdos)
         ; the findings: program:file:line:column:letter: message
         if ws.findings_page <> null
             ws.page.deallocate_exclusive_page(ws.findings_page as ref[Page])
@@ -502,7 +579,11 @@ define server
             var line_stop line_start
             while (line_stop < n) and (t[line_stop as size_t] <> 0x0A)
                 line_stop := line_stop + 1
-            server.finding(ws, page, t, line_start, line_stop, dir)
+            ; (a line of a program of Windows ends with two characters)
+            var line_end line_stop
+            if (line_end > line_start) and (t[(line_end - 1) as size_t] = 0x0D)
+                line_end := line_end - 1
+            server.finding(ws, page, t, line_start, line_end, dir)
             line_start := line_stop + 1
         }
         var result StringBuilder()
@@ -558,6 +639,9 @@ define server
                             s := s - 1
                         if t[s as size_t] = 0x3A
                             s := s + 1
+                        ; the colon of a drive is the name's own: c:/dir/file
+                        if (tx.at(t, s) = 0x2F) and (s >= (from + 2)) and tx.is_letter(tx.at(t, s - 2)) and (((s - 2) = from) or (tx.at(t, s - 3) = 0x3A))
+                            s := s - 2
                         var severity 3
                         var message k + 1
                         if tx.is_letter(tx.at(t, k + 1)) and (tx.at(t, k + 2) = 0x3A)
@@ -597,7 +681,10 @@ define server
                 ws.folder := String^page(folder.as_slice())
             }
             else if params.get("rootPath").is_text()
-                ws.folder := String^page(params.get("rootPath").as_string().as_slice())
+            {
+                let folder tx.canonical(params.get("rootPath").as_string().as_slice())
+                ws.folder := String^page(folder.as_slice())
+            }
             server.settings(ws, params.get("initializationOptions"))
             w.key("result")
             server.capabilities(ws, w)

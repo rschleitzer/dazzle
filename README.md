@@ -397,6 +397,102 @@ rebuilds nothing, and only a clean build is a correct one.)
 
 ## Install
 
+### The programs, with nothing to build
+
+A [release](https://github.com/rschleitzer/dazzle/releases) holds the three
+programs -- `dazzle`, `onsgmls` and `dssslls`, the language server -- built
+and ready to run, for six systems. One line fetches them and puts them under
+one directory of yours.
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.ps1 | iex
+```
+
+| system | archive of a release |
+|---|---|
+| macOS 26 on Apple silicon | `dazzle-<day>-<commit>-darwin-arm64.tar.gz` |
+| macOS 15 and newer on Intel | `...-darwin-x86_64.tar.gz` |
+| Linux on x86-64: glibc 2.35 and newer (Debian 12, Ubuntu 22.04 ...), and RHEL 9 with its rebuilds | `...-linux-x86_64.tar.gz` |
+| Linux on arm64, the same | `...-linux-aarch64.tar.gz` |
+| Windows 10 and newer on x64 | `...-windows-x86_64.zip` |
+| Windows 11 on arm64 | `...-windows-arm64.zip` |
+
+The scripts take the archive of the newest release for the machine they run
+on, hold it against the SHA-256 published beside it, start the engine once
+to see that it runs here, and only then lay the files out:
+
+```
+~/.dazzle/bin/dazzle  onsgmls  dssslls     the programs
+~/.dazzle/xml.dcl                          the SGML declaration for XML
+~/.dazzle/dsssl/                           the catalog and the DTDs that read a stylesheet
+~/.dazzle/LICENSE  VERSION  README.txt
+```
+
+(`%USERPROFILE%\.dazzle` on Windows.) They ask for no password and no
+administrator rights and write nothing outside your home directory -- the
+download itself is unpacked inside `.dazzle`. On macOS and Linux the script
+says the line that puts `~/.dazzle/bin` on the `PATH` and leaves your
+shell's files alone; on Windows it adds the directory to your own `PATH`,
+not the machine's (`DAZZLE_NO_MODIFY_PATH=1` leaves that out too). A run
+that fails leaves what was installed before as it was.
+
+| | macOS, Linux (behind `sh -s --`) | Windows (in the environment, or a parameter of the file) |
+|---|---|---|
+| a release by its name, not the newest | `--version 2026-12-24-0123abc` | `$env:DAZZLE_VERSION`, `-Version` |
+| another directory | `--prefix <dir>` | `$env:DAZZLE_PREFIX`, `-Prefix` |
+| an archive you fetched yourself, from its directory | `--from <dir>` | `$env:DAZZLE_INSTALL_BASE`, `-From` |
+| take it all away again | `--uninstall` | `$env:DAZZLE_UNINSTALL = '1'`, `-Uninstall` |
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh -s -- --uninstall
+```
+
+removes the files the script laid out, the directory if nothing else is in
+it, and `~/.cache/dazzle`, where the engine keeps the catalog it carries; on
+Windows the entry in your `PATH` as well.
+
+**The programs are not signed.** Nobody but this repository vouches for
+them: no Apple notarisation, no certificate Windows knows. What that means
+in practice:
+
+- A file fetched by `curl` or by PowerShell carries no mark of having come
+  from the network, so the programs the scripts install start without a
+  question. The checksum the scripts hold the archive against lies on the
+  same server as the archive: it catches a damaged download, not a forged
+  release.
+- An archive downloaded with a browser carries that mark, and so does
+  everything unpacked from it. macOS then refuses the programs ("cannot be
+  opened because the developer cannot be verified"), and Windows asks
+  through SmartScreen before it starts one. Handed such an archive (`--from`,
+  `-From`), the scripts take the mark off the files they unpack
+  (`xattr -d com.apple.quarantine`, `Unblock-File`) -- which is you deciding
+  to trust them. By hand it is the same two commands.
+- Where Windows runs with Smart App Control on, it starts no unsigned
+  program at all, and no script changes that: build the programs there.
+
+A release holds more than the programs, each with its checksum, and
+`SHA256SUMS` over all of it:
+
+- `dsssl-<version>-<target>.vsix` -- the extension for Visual Studio Code
+  with the language server and the engine of one system in it:
+  `code --install-extension dsssl-<version>-darwin-arm64.vsix` (see
+  [In an editor](#in-an-editor)).
+- `dazzle-<day>-<commit>-web.tar.gz` -- the programs as WebAssembly with the
+  modules that keep them in a web page, the same for every system (see
+  [In the browser](#in-the-browser)).
+- `dazzle-book-<day>-<commit>.pdf` -- [The dazzle Book](#the-book), set by
+  the engine of that release.
+
+### With Scaly
+
 With Scaly installed (`curl -fsSL https://scaly.io/install.sh | sh`, on
 Windows `irm https://scaly.io/install.ps1 | iex`; see
 [scaly.io/download](https://scaly.io/download/)) and `git` at hand:
@@ -407,7 +503,9 @@ scaly install github.com/rschleitzer/dazzle opensp 0.1.0     # the program onsgm
 ```
 
 fetches the package and what it uses, builds its program and puts it beside
-`scaly` on the `PATH`.
+`scaly` on the `PATH`. This is the way for a system no archive is made for.
+The language server is not published as a package yet: it comes with a
+release, or out of a checkout.
 
 ## Build
 
@@ -418,6 +516,7 @@ Install Scaly (`curl -fsSL https://scaly.io/install.sh | sh`, on Windows
 ```sh
 scaly build packages/dazzle/$(tools/version.sh dazzle)/programs/dazzle.scaly --release -o dazzle
 scaly build packages/opensp/$(tools/version.sh opensp)/programs/onsgmls.scaly --release -o onsgmls
+scaly build packages/dssslls/$(tools/version.sh dssslls)/programs/dssslls.scaly --release -o dssslls
 ```
 
 The compiler finds dazzle's own packages in `packages/` here and the standard
@@ -436,6 +535,22 @@ and the commit are stamped in by `tools/release.sh`, which builds what the
 [releases](https://github.com/rschleitzer/dazzle/releases) hand out; the
 `VERSION` file of a release names the pdf package too, by the git tree of
 its version directory.
+
+What a release holds is made by four scripts, each of which runs on a
+developer's machine as it runs in the workflow (`.github/workflows/release.yml`,
+started by hand): `tools/release.sh` builds the archive of the system it
+runs on -- `dazzle` and `onsgmls` with a profile trained on what the Scaly
+repository itself generates, `dssslls` optimised, and nothing is packed
+that did not regenerate that repository's checked-in files byte for byte and
+pass the engine's suites --, `tools/release-web.sh` the modules for a web
+page, `tools/release-vsix.sh` the packages of the extension from the
+archives, `tools/release-book.sh` the book. The workflow builds on six
+runners, the two for Linux in a container of the oldest system promised,
+and then proves each archive where nothing was built: on a second runner of
+its system, with the installation script and the archive alone
+(`tests/release/proof.mjs` -- the first chapter of the book command by
+command, the language server as an editor starts it, and everything taken
+away again). Nothing is published unless all of it is there.
 
 To work on the pdf package alongside, link a checkout of it in as
 `packages/pdf` (git ignores the link here); the packages of this directory
@@ -469,7 +584,11 @@ The C++ reference is built in its own directory: `cd upstream && ./build.sh`.
 Both programs run in a web page too, compiled to WebAssembly
 (`wasm32-wasip1`). What they ask of the system is WASI, which the page
 answers in JavaScript, with a file system in memory: the files of the page
-are what the program reads, and nothing leaves the page.
+are what the program reads, and nothing leaves the page. A
+[release](https://github.com/rschleitzer/dazzle/releases) has the modules
+built -- `dazzle-<day>-<commit>-web.tar.gz`: unpack it where the page is
+served from and import `engine.mjs` (its README shows the lines); what
+follows is how they are built and what they do.
 
 - `web/onsgmls/` is the SGML parser. Its files are a document and its DTD
   to begin with; more are typed in or opened from the disk. It shows the
@@ -663,6 +782,27 @@ reads and writes its standard input and output.
 scaly build packages/dssslls/$(tools/version.sh dssslls)/programs/dssslls.scaly --release -o dssslls
 ```
 
+Neither needs building to be used: a
+[release](https://github.com/rschleitzer/dazzle/releases) has the extension
+as a package for each of the six systems, with that system's `dssslls` and
+`dazzle` in it -- `code --install-extension dsssl-<version>-<target>.vsix`,
+the target being `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
+`win32-x64` or `win32-arm64` -- and the extension starts the programs it
+brought along unless the settings name others. (One package for each
+system, not one that fetches its program when it is first used: an
+extension that works without the network and runs nothing it did not come
+with. It is the form the Marketplace hands each machine its own in; the
+extension is not published there.) For another editor the server is in the
+archive of the programs.
+
+On Windows the server takes file names as that system writes them: a drive
+in a uri in either spelling (`file:///c%3A/work/book.dsl`,
+`file:///C:/work/book.dsl` -- one file), a server before the path
+(`file://server/share/book.dsl`), backslashes in the settings; and it
+starts the engine through `cmd.exe`. A text with line ends of two
+characters has its problems at the same places and is indented by the same
+edits as with one.
+
 What it knows of the language it does not carry as a table of its own: the
 engine is linked into it, and when it starts it asks the engine's interpreter
 for its forms, its procedures with the number of their arguments, the flow
@@ -724,8 +864,7 @@ settings.
   characteristic (`reader-outside`), and a characteristic that is not
   inherited in a `style` (`style-not-inherited`); `(children
   (current-node))` in the rule of the root, which is the empty node list
-  (`root-children`); a `make` of a `scroll`, at which `-t pdf` stops
-  (`scroll-pdf`); a number with a unit the engine has not, as `1pi`
+  (`root-children`); a number with a unit the engine has not, as `1pi`
   (`unknown-unit`).
 - **What the SGML parser makes of a file before the expressions are read**:
   a tag, a comment, a processing instruction, the end of a marked section or
@@ -807,8 +946,13 @@ none -- on the 353 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
 the largest file answered with that file's problems in 12 ms, measured on
-an Apple M1 Pro). `tests/lsp/vscode.sh` runs the extension in a
-Visual Studio Code named to it.
+an Apple M1 Pro). Two more hold what another system would show first: the
+file names of Windows and line ends of two characters (`names.mjs` -- on
+Windows with that system's own names and the engine started through
+`cmd.exe`, elsewhere with the parser's switch `SP_FILENAMES=msdos` over a
+directory called `c:`), and which programs the extension's entry starts
+(`extension.mjs`, the editor stood in for). `tests/lsp/vscode.sh` runs the
+extension in a Visual Studio Code named to it.
 
 ### In a page
 

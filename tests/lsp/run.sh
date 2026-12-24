@@ -17,6 +17,14 @@
 #                      numbers, comments and markup among the tokens by
 #                      meaning (page.mjs; tests/lsp/wasm.sh asks the same of
 #                      the server as a page keeps it)
+#   dssslls-names      the file names of Windows -- a drive in a uri, a
+#                      server before a path, backslashes in the settings --
+#                      and line ends of two characters (names.mjs: on Windows
+#                      with that system's own names and the engine started
+#                      through cmd.exe, elsewhere by SP_FILENAMES=msdos)
+#   dssslls-extension  which programs the entry of the extension for Visual
+#                      Studio Code starts, the editor stood in for
+#                      (extension.mjs)
 #   dssslls-typing     characters put in and taken out at places drawn by
 #                      chance, every question asked in between: the server
 #                      answers and is still there (typing.mjs)
@@ -58,6 +66,8 @@ fail=0
 "$NODE" tests/lsp/knowledge.mjs "$WORK/dssslls" "$ENGINE" "$WORK/knowledge" upstream/pubtext/xml.dcl || fail=1
 "$NODE" tests/lsp/features.mjs "$WORK/dssslls" tests/lsp/data "$WORK/features" "$ENGINE" || fail=1
 "$NODE" tests/lsp/page.mjs "$WORK/dssslls" tests/lsp/data "$WORK/page" || fail=1
+"$NODE" tests/lsp/names.mjs "$WORK/dssslls" tests/lsp/data "$WORK/names" "$ENGINE" || fail=1
+"$NODE" tests/lsp/extension.mjs editors/vscode "$WORK/extension" || fail=1
 mkdir -p "$WORK/typing" && cp tests/lsp/data/* "$WORK/typing/"
 LARGE="${DSSSL_STYLESHEETS:-book/dsssl-stylesheets}/print/docbook.dsl"
 if [ -f "$LARGE" ]; then
