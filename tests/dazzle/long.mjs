@@ -25,6 +25,13 @@
 //    document is laid out, and the pages are those of a whole run again.
 //    And a hundred and fifty keys one behind the other in one chapter leave
 //    the pages a whole run sets.
+//  - WRITING. The Enter key at the end of a paragraph makes an empty
+//    paragraph, and the first character typed into it is set from what
+//    the session kept, like every key behind it: the text goes into the
+//    paragraph that was made for the element. Forty times, with room for
+//    what a few changes leave: no key behind an Enter key is answered
+//    'whole', also not behind an Enter key the session answered by the
+//    document set whole, and the pages are those of a whole run.
 //  - THE MEMORY OVER HUNDREDS OF CHANGES. A paragraph split and two made
 //    one, again and again, in chapters all over a smaller book, with room
 //    for what a few changes leave: every change is answered as a change --
@@ -210,6 +217,22 @@ let said_work = '';
     doc = written(book);
     files.write(`${work}/long.xml`, doc.xml);
     await held('two paragraphs made one', await session.change(args, { parent: place.at, at: place.paragraphs[2], was: 2, now: 1 }), chapter);
+    // the Enter key at the end of a paragraph: an empty paragraph comes
+    // in, and the first character typed into it is a key like any other
+    book[15][1].splice(3, 0, '');
+    doc = written(book);
+    files.write(`${work}/long.xml`, doc.xml);
+    await held('the Enter key at the end of a paragraph', await session.change(args, { parent: place.at, at: place.paragraphs[2], was: 1, now: 2 }), chapter);
+    book[15][1][3] = 'p';
+    doc = written(book);
+    await held('the first character of the paragraph the Enter key made', await session.type(section_of(doc.places, 15, 1).paragraphs[3], 0, 0, 'p'), chapter);
+    book[15][1][3] = 'p and the words that follow it';
+    doc = written(book);
+    await held('the characters behind it', await session.type(section_of(doc.places, 15, 1).paragraphs[3], 0, 1, book[15][1][3]), 1);
+    book[15][1].splice(3, 1);
+    doc = written(book);
+    files.write(`${work}/long.xml`, doc.xml);
+    await held('that paragraph gone', await session.change(args, { parent: place.at, at: place.paragraphs[2], was: 2, now: 1 }), chapter);
     // a hand that types: a character put in and taken out, a hundred and
     // fifty times, each set in the chapter alone -- what it draws takes
     // the place of what the chapter's pages drew before, among the
@@ -308,6 +331,63 @@ let said_memory = '';
   }
 }
 
+// ---- writing: the Enter key, and what is typed behind it ----
+// The Enter key at the end of a paragraph, the first character of the
+// paragraph it made, and one more -- again and again, in sections all
+// over a book, with room for what a few changes leave, so that some of
+// the Enter keys are answered by the document set whole: no key behind
+// an Enter key is answered 'whole', also not behind such a one, and the
+// pages are those of a whole run.
+let said_writing = '';
+{
+  const book = a_book(8, 2, 6, 3);
+  const files = disk_files();
+  const session = new Session(module, { env: environment, cwd: work, files, room: 40 << 20 });
+  let doc = written(book);
+  files.write(`${work}/long.xml`, doc.xml);
+  const before = failed;
+  for (let round = 0; round < 2; round++) {
+    const set = await session.set(args);
+    if (set.status !== 0 || set.stderr) { fail(`writing: status ${set.status} ${set.stderr.slice(0, 300)}`); break; }
+  }
+  const done = { enters: 0, keys: 0, whole: 0, behind: 0 };
+  for (let k = 0; k < 40 && failed === before; k++) {
+    const c = (k * 5) % book.length, s = k % book[c].length, section = book[c][s];
+    // (not the last paragraph of a section: what a chapter's rule makes
+    // behind its last block is the rule's, and a change in the section
+    // does not ask it again)
+    const at = 1 + k % (section.length - 2);
+    const place = section_of(doc.places, c, s);
+    section.splice(at + 1, 0, '');
+    doc = written(book);
+    files.write(`${work}/long.xml`, doc.xml);
+    const enter = await session.change(args, { parent: place.at, at: place.paragraphs[at], was: 1, now: 2 });
+    if (enter.status !== 0 || enter.stderr) { fail(`writing, Enter key ${k + 1}: status ${enter.status} ${String(enter.stderr ?? '').slice(0, 200)}`); break; }
+    done.enters++;
+    const made = section_of(doc.places, c, s).paragraphs[at + 1];
+    for (const text of ['p', 'pq', 'pq and a word']) {
+      const typed = await session.type(made, 0, section[at + 1].length, text);
+      section[at + 1] = text;
+      doc = written(book);
+      done.keys++;
+      if (typed.status === 'whole') {
+        done.whole++;
+        files.write(`${work}/long.xml`, doc.xml);
+        const set = await session.set(args);
+        if (set.status !== 0) { fail(`writing, key behind Enter key ${k + 1}: the document is not set`); break; }
+      } else if (typed.status !== 0) { fail(`writing, key behind Enter key ${k + 1}: status ${typed.status} ${String(typed.stderr ?? '').slice(0, 200)}`); break; }
+      else if (enter.whole && text === 'p') done.behind++;
+    }
+    if (k % 5 === 4) await same_pages(session, doc.xml, `writing, behind Enter key ${k + 1}`);
+  }
+  if (failed === before) {
+    await same_pages(session, doc.xml, `writing, ${done.enters} Enter keys`);
+    if (done.whole > 0) fail(`writing: ${done.whole} of ${done.keys} keys behind an Enter key were answered 'whole' -- the document was set for a character typed into the paragraph the Enter key made`);
+    if (!(session.anew >= 2) || done.behind < 1) fail(`writing: ${session.anew} Enter keys were answered by the document set whole, and ${done.behind} first characters typed behind such a one`);
+    said_writing = `${done.enters} times the Enter key at the end of a paragraph and three keys into the paragraph it made, none of the ${done.keys} answered 'whole' -- ${done.behind} of them the first character behind an Enter key the session answered by the document set whole`;
+  }
+}
+
 // ---- a page that cannot have more memory ----
 // a copy of the module whose memory is at most so many megabytes
 function capped(module_bytes, megabytes) {
@@ -372,4 +452,4 @@ if (failures.length > 0) {
   for (const failure of failures) console.log('dazzle (long): FAIL ' + failure);
   process.exit(1);
 }
-console.log(`dazzle (long): PASS (${said_work}; ${said_memory}; ${said_capped})`);
+console.log(`dazzle (long): PASS (${said_work}; ${said_memory}; ${said_writing}; ${said_capped})`);

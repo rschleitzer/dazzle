@@ -1020,8 +1020,19 @@ files.write('/work/doc.xml', split);
   stylesheet would have made otherwise of the new text -- a string it
   makes of a title, a rule that asks for the text -- is not seen: `type`
   is for the time between a key and the next `set`, which says what the
-  pages are. It answers `'whole'`, and changes nothing, where a run was
-  empty or shows in pieces.
+  pages are. **The first text of an element that had none is a key too**
+  -- the Enter key at the end of a paragraph makes an empty one, and the
+  first character typed into it (`type(element, 0, 0, text)`) goes into
+  the paragraph that was made for that element, in the paragraph's
+  characteristics, behind what the stylesheet put there: what the pages
+  are if the stylesheet makes of the element with a text what it made of
+  it without, as for every key. It answers `'whole'`, and changes
+  nothing, where a run shows in pieces; where a run was empty and its
+  element has text elsewhere (a place before a phrase the element begins
+  with: where the text goes among what the paragraph holds is not known);
+  and where an element without text has no paragraph of its own (the
+  cell whose paragraph its row makes, the first paragraph of an item made
+  behind its sign).
 - **A change that is more than text is set with what the engine kept
   too.** `change` says that the document's file is written anew and what
   of it is another: the content of ONE element (`parent`, its index among
@@ -1459,7 +1470,9 @@ more than a setting, what they may leave and one change, with as much
 reserved for a setting at the end as at the beginning;
 `tests/dazzle/long.sh` holds the work of a key in a book -- the pages of
 its chapter laid out, not the book's -- and hundreds of changes each
-answered in a memory that does not grow. With Chrome as well, it drives both pages in headless
+answered in a memory that does not grow, and the Enter key at the end
+of a paragraph with the keys typed into the paragraph it made, none of
+them answered `'whole'`. With Chrome as well, it drives both pages in headless
 Chrome as a reader does (`tests/sgml/page.sh`, `tests/dazzle/page.sh`). A
 suite whose tool is missing is skipped by name.
 

@@ -495,7 +495,9 @@ export class Session {
 
   // The own characters of `element` from `from` on, `count` of them -- all
   // its text between two of its child elements, or between one and an end
-  // of it -- are now `text`. { status: 0, head, count, changed, laid } with
+  // of it -- are now `text`; (element, 0, 0, text) is the first text of an
+  // element that had none, the paragraph the Enter key just made: it goes
+  // into the paragraph made for the element. { status: 0, head, count, changed, laid } with
   // the pages set again; { status: 'whole' } where that is not to be had
   // from what is kept, and nothing is changed -- also where the run ended
   // the instance (`failed` says with what): the setting that follows
