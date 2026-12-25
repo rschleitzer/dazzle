@@ -670,7 +670,8 @@ A program built this way says the number of its package for its version (`dazzle
 and the commit are stamped in by `tools/release.sh`, which builds what the
 [releases](https://github.com/rschleitzer/dazzle/releases) hand out; the
 `VERSION` file of a release names the pdf package too, by the git tree of
-its version directory.
+its version directory, and the commit of the Scaly repository the profiles
+were trained on.
 
 What a release holds is made by four scripts, each of which runs on a
 developer's machine as it runs in the workflow (`.github/workflows/release.yml`,
@@ -695,7 +696,48 @@ its system, with the installation script and the archive alone
 (`tests/release/proof.mjs` -- the first chapter of the book command by
 command, the language server as an editor starts it, the script's help as
 a file and through a pipe, a second installation at another place, and
-everything taken away again). Nothing is published unless all of it is there.
+everything taken away again).
+
+Two more scripts say what a run of the workflow builds and lay a release
+out, `tools/release-plan.sh` and `tools/release-publish.sh`;
+`tests/release/layout.sh` tries both without GitHub, against a stand-in
+that keeps a release as a directory, and the workflow runs it first. What
+is laid out is what was proved, and nothing is published unless all of it
+is there -- with one way around that, for the machine that is not to be
+had. GitHub gives up a job no runner took after a quarter of an hour, and
+for macOS on Apple silicon that happens; the Intel Mac's leg then has no
+profiles either. Such a leg fails alone, and a release gets out one of
+three ways:
+
+```sh
+gh run rerun <run> --failed                    # when a runner is to be had: what was built is kept three days
+gh workflow run release -f publish=true -f without="darwin-arm64 darwin-x86_64"
+gh workflow run release --ref <tag> -f only="darwin-arm64 darwin-x86_64" -f publish=true
+```
+
+`without` names systems a release may go out without: it is laid out with
+those that were built and proved, its notes say which it has not, and it
+has no package of the extension for them. The installation script finds no
+archive for such a system in it and says which release it asked;
+`--version` names an older one. `only`, at the release's tag, builds and
+proves the systems it names and nothing else and hands them in -- as do
+the failed jobs of the first run, run again. A file that hangs on a
+release that is out is never replaced: a system handed in adds its archive
+and its package of the extension, and `SHA256SUMS` is written anew from
+everything that hangs there, each file fetched back and held against its
+checksum. (`only=darwin-x86_64` has the leg for Apple silicon run too, for
+its profiles alone.)
+
+The profile makes the programs what they are, and it is of the Scaly
+repository as it was when the leg ran: the `VERSION` of an archive names
+that commit. Between the releases of 2026-12-24 and 2026-12-25 the
+specification there got its index terms, its pages of HTML took five times
+as long to write, and that one run became three quarters of everything
+counted -- so fewer paths of the engine were among the busy ones, and
+`dazzle` came out an eighth smaller (on Linux 4.4 MB then, 3.9 MB now) with
+more code in it, and -- measured on a Mac, the same engine built with
+either profile -- no slower on any of the runs it was trained on or on the
+book.
 
 To work on the pdf package alongside, link a checkout of it in as
 `packages/pdf` (git ignores the link here); the packages of this directory

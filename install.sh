@@ -252,7 +252,7 @@ main() {
   else
     say "fetching $base/$version/$archive"
     fetch "$base/$version/$archive" "$work/$archive" \
-      || fail "could not fetch $archive -- is there a release $version, and has it an archive for $sys? ($REPOSITORY/releases)"
+      || fail "could not fetch $archive -- is there a release $version, and has it an archive for $sys? ($REPOSITORY/releases; --version names another release)"
     fetch "$base/$version/$archive.sha256" "$work/$archive.sha256" 2> /dev/null || rm -f "$work/$archive.sha256"
   fi
 

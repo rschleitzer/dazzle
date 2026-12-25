@@ -69,7 +69,9 @@
 #      waits for it by the key, not by the minute --, and must say what it
 #      knows of the language (`dssslls --knowledge`)
 #   6. packs the three programs with what a first run needs beside them:
-#        LICENSE, VERSION   the licence, and what this build is
+#        LICENSE, VERSION   the licence, and what this build is: the day and
+#                           the commit, the pdf package, and the commit of
+#                           the Scaly repository the profiles were trained on
 #        README.txt         what lies in the archive, in a dozen lines
 #        xml.dcl            the SGML declaration for XML: the first file on
 #                           the command line of every run on an XML document
@@ -194,6 +196,14 @@ if [ -z "$TRAIN" ]; then
   fi
 fi
 [ -x "$TRAIN/mkp" ] || { echo "release: FAIL — no mkp in $TRAIN"; exit 1; }
+# which state of it: the profile is of what these runs do, and so are the
+# size of the programs and what in them is fast (2026-12-25: the same engine
+# came out an eighth smaller, and no slower, when the specification got its
+# index terms and its pages of HTML took five times as long to write)
+MATERIAL="$(git -C "$TRAIN" rev-parse HEAD 2> /dev/null || true)"
+# (borrowed profiles are of the state they were trained on, whatever lies here)
+[ -z "$BORROWED" ] || MATERIAL="$(sed -n 's/^material //p' "$BORROWED/trained")"
+echo "release: the training material is the Scaly repository at ${MATERIAL:-a state git does not name}"
 # The runs write line feeds on every system (SP_LINE_TERM, the reference's
 # own switch): the files they regenerate are checked in that way, and step 5
 # compares them byte for byte. On Windows the engine would write CR LF.
@@ -245,7 +255,7 @@ else
     mkdir -p "$P/esis"
     cp "$W/dazzle.profdata" "$W/onsgmls.profdata" "$P/"
     cp "$W/esis-train"/*.esis "$P/esis/"
-    printf 'system %s\nmaterial %s\ndazzle %s %s %s\n' "$SYSTEM" "$(git -C "$TRAIN" rev-parse HEAD)" "$V" "$DAY" "$COMMIT" > "$P/trained"
+    printf 'system %s\nmaterial %s\ndazzle %s %s %s\n' "$SYSTEM" "$MATERIAL" "$V" "$DAY" "$COMMIT" > "$P/trained"
     echo "release: the profiles, for a machine that borrows them -> $P"
   fi
 fi
@@ -353,7 +363,8 @@ else
 fi
 [ -n "$PDF" ] || { echo "release: FAIL — cannot tell which pdf package was built in"; exit 1; }
 printf "dazzle $V %s %s for %s\npdf $PDFV tree %s\nhttps://github.com/rschleitzer/dazzle\n" "$DAY" "$COMMIT" "$SYSTEM" "$PDF" > "$W/$NAME/VERSION"
-# where the profile is another system's, the archive says whose
+# what the profiles were trained on, and where they are another system's, whose
+[ -z "$MATERIAL" ] || echo "profiles trained on https://github.com/rschleitzer/Scaly at $MATERIAL" >> "$W/$NAME/VERSION"
 [ -z "$BORROWED" ] || echo "profile trained on $(sed -n 's/^system //p' "$BORROWED/trained"); built without their counts: $unfit" >> "$W/$NAME/VERSION"
 if [ "$os" = windows ]; then
   ARCHIVE="$NAME.zip"

@@ -203,7 +203,7 @@ function Install-Dazzle {
         } else {
             Say "fetching $From/$Version/$archive"
             try { Invoke-WebRequest -UseBasicParsing -Uri "$From/$Version/$archive" -OutFile $zip }
-            catch { Say "error: could not fetch $archive -- is there a release $Version, and has it an archive for ${system}? ($repository/releases)"; return $false }
+            catch { Say "error: could not fetch $archive -- is there a release $Version, and has it an archive for ${system}? ($repository/releases; DAZZLE_VERSION or -Version names another release)"; return $false }
             try { Invoke-WebRequest -UseBasicParsing -Uri "$From/$Version/$archive.sha256" -OutFile $sum } catch { }
         }
 
