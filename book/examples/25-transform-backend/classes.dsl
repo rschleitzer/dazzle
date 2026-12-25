@@ -16,6 +16,8 @@
   "UNREGISTERED::James Clark//Flow Object Class::entity")
 (declare-flow-object-class directory
   "UNREGISTERED::Dazzle//Flow Object Class::directory")
+(declare-flow-object-class file-copy
+  "UNREGISTERED::Dazzle//Flow Object Class::file-copy")
 
 (element memo
   (sosofo-append
