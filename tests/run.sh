@@ -33,6 +33,14 @@
 #                  stylesheet read once, keys set from what the engine kept
 #                  -- each against a run of the whole document
 #                  (tests/dazzle/session.sh; SKIPS as dazzle-wasm does)
+#   release-layout  the two scripts that plan a release and lay it out, against
+#                  a stand-in for the hub (tests/release/layout.sh)
+#   dazzle-long    a long document and a long session, with the stylesheets
+#                  for DocBook the book is set with: a key in a book of a
+#                  hundred pages lays out its chapter, not the book, and
+#                  hundreds of changes are each answered in a memory that
+#                  does not grow (tests/dazzle/long.sh; SKIPS as
+#                  dazzle-wasm does)
 #   dazzle-page    the engine's web page (web/dazzle/) in headless Chrome: set,
 #                  drawn, an error shown, the scale changed (tests/dazzle/
 #                  page.sh; SKIPS without a wasi-sdk or Chrome)
@@ -118,6 +126,8 @@ step dazzle-unit tests/dazzle/run.sh
 step dazzle-wasm env SCALY_POISON=1 tests/dazzle/wasm.sh
 step dazzle-resident env SCALY_POISON=1 tests/dazzle/resident.sh
 step dazzle-session tests/dazzle/session.sh
+step dazzle-long tests/dazzle/long.sh
+step release-layout tests/release/layout.sh
 step dazzle-origins env SCALY_POISON=1 tests/dazzle/origins.sh
 step dazzle-page tests/dazzle/page.sh
 step dssslls tests/lsp/run.sh

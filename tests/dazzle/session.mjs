@@ -37,6 +37,10 @@
 //    of their elements are not said, and are those of the whole run when
 //    the session is asked for them; a key behind each is set from what is kept then; and all of it
 //    with every released page overwritten;
+//  - a sequence in which no line ends (inhibit-line-breaks?, bound.sgml
+//    of the pdf suite): characters typed before it until it goes to the
+//    next line whole, and words typed into it until it is wider than its
+//    line and is broken -- after each the pages of a whole run;
 //  - footnotes at the foot of the pages (session/footnotes.sgml, whose
 //    paragraphs and cells call them, one of them parted over two pages):
 //    a key in a footnote, a key in the paragraph that calls one, words put
@@ -51,13 +55,16 @@
 //    again and again, in a document whose document type is a file of two
 //    thousand declarations beside it. Every change takes the document
 //    type the run before read, and what one leaves is a small part of
-//    what a setting takes. With room for what the changes leave (32 MB of
+//    what a setting takes. Every change is answered as a change: where
+//    those before it have left what they may, the session sets the
+//    document whole by itself (`whole` of the answer) and says the pages
+//    that are other. With room for what the changes leave (32 MB of
 //    it): the memory is, to the byte, what it was after the first
-//    settings, and a setting the session asks for gives all of it back
+//    settings, and such a setting gives all of it back
 //    without a new instance -- the stylesheet is read for none. Without
 //    room (the changes may leave 32 MB, and the memory grows by them): the
 //    session never holds more than a setting, those 32 MB and one change;
-//    it gets a new instance for every setting it asks for and at no other
+//    it gets a new instance for every such setting and at no other
 //    time; and what it reserves for a setting is what a setting took,
 //    whatever the changes left -- reserving for that as well made each new
 //    instance larger than the one before, until the engine answered "no
@@ -112,7 +119,7 @@ const whole = (head, pages) => head.replace('"version":2', '"version":1').replac
 
 // ---- the pages apart are the pages ----
 const GROUPS = [
-  { fonts: '', documents: ['book', 'goto', 'footnotes', 'keeps', 'boxes', 'tables', 'numbers', 'wraps', 'names', 'balance'] },
+  { fonts: '', documents: ['book', 'goto', 'footnotes', 'keeps', 'boxes', 'tables', 'numbers', 'wraps', 'names', 'balance', 'heads'] },
   { fonts: 'fonts', documents: ['fonts', 'kern', 'svg'] },
   { fonts: 'mathfonts', documents: ['math'] },
 ];
@@ -578,6 +585,78 @@ async function footnotes(count, more, what) {
   return { ...done, pages_held: session.pages.length };
 }
 
+// ---- a sequence in which no line ends ----
+// bound.sgml of the pdf suite: words typed before a sequence that says
+// inhibit-line-breaks?, one after the other, so that it comes to the end
+// of its line, goes to the next whole and on; and characters typed INTO
+// one until it is wider than its line and is broken. After every key the
+// pages held are those of a whole run.
+async function bound(what) {
+  const text = readFileSync(join(resolve(fixtures), 'bound.sgml'), 'utf8');
+  const work = to_wasi(resolve(fixtures));
+  const env = environment({ DAZZLE_FONTS: '', DAZZLE_HYPHENATION: 'patterns' });
+  const session_files = disk_files(), plain_files = disk_files();
+  const session = new Session(module, { env, cwd: work, files: session_files, reserve: 8 << 20 });
+  const engine = new Engine(module, { env, cwd: work, files: plain_files });
+  const args = ['-t', 'canvas', '--origins', '--apart', '-o', 'bound.session.json', '-d', 'bound.dsl', 'bound.session.sgml'];
+  // the second paragraph and the first sequence in it, as the document's
+  // elements are counted: doc, h, p with three, h, p
+  const before = '<p>The book is set as a file for a printer with <held>', paragraph = 7, held = 8;
+  const at = text.indexOf(before);
+  if (at < 0 || text.indexOf('<held>') !== at + before.length - 6) { fail(`${what}: bound.sgml is not the document this part was written for`); return null; }
+  let own = 'The book is set as a file for a printer with ', name = '-t pdf';
+  const rest = text.slice(at + before.length + name.length);
+  const lay = () => { const bytes = encoder.encode(text.slice(0, at) + '<p>' + own + '<held>' + name + rest); session_files.write(`${work}/bound.session.sgml`, bytes); plain_files.write(`${work}/bound.session.sgml`, bytes); };
+  const other = async () => {
+    const r = await engine.run(['-t', 'canvas', '--origins', '-o', 'bound.plain.json', '-d', 'bound.dsl', 'bound.session.sgml']);
+    if (r.status !== 0) { fail(`${what}: a whole run answered ${r.status} ${r.stderr.slice(0, 200)}`); return null; }
+    const pages = JSON.parse(plain_files.text(`${work}/bound.plain.json`)).pages.map(p => JSON.stringify(p));
+    const kept = session.pages.map(bytes => decoder.decode(bytes).replace(/^\{"page":\d+,/, '{'));
+    const out = [];
+    for (let i = 0; i < Math.max(pages.length, kept.length); i++) if (pages[i] !== kept[i]) out.push(i + 1);
+    return out;
+  };
+  lay();
+  const first = await session.set(args);
+  if (first.status !== 0) { fail(`${what}: the document is not set (${first.status} ${first.stderr.slice(0, 200)})`); return null; }
+  const begun = await other();
+  if (!begun || begun.length > 0) { fail(`${what}: the pages apart are not those of a whole run (${begun})`); return null; }
+  const done = { keys: 0, kept: 0 };
+  const key = async (element, from, count, put, where) => {
+    const typed = await session.type(element, from, count, put);
+    lay();
+    done.keys++;
+    if (typed.status === 'whole') { const r = await session.set(args); if (r.status !== 0) { fail(`${where}: the document is not set`); return false; } }
+    else if (typed.status !== 0) { fail(`${where}: answered ${typed.status} ${typed.stderr}`); return false; }
+    else done.kept++;
+    const wrong = await other();
+    if (!wrong) return false;
+    if (wrong.length > 0) { fail(`${where}: pages ${wrong.join(' ')} are not what a whole run sets`); return false; }
+    return true;
+  };
+  // before it: twelve characters, one by one, then taken out again
+  // (a key is the run of the element's own text it is in, as it is now)
+  for (let k = 0; k < 12; k++) {
+    const was = own.length;
+    own = own.slice(0, 4) + 'emo'[k % 3] + own.slice(4);
+    if (!await key(paragraph, 0, was, own, `${what}, character ${k + 1} before the sequence`)) return null;
+  }
+  for (let k = 0; k < 12; k++) {
+    const was = own.length;
+    own = own.slice(0, 4) + own.slice(5);
+    if (!await key(paragraph, 0, was, own, `${what}, character ${k + 1} before the sequence taken out`)) return null;
+  }
+  // in it: words, until it is wider than its line
+  for (let k = 0; k < 9; k++) {
+    const word = [' -o', ' a.pdf', ' -d', ' a.dsl', ' -V', ' draft', ' -c', ' cat', ' x'][k];
+    const was = name.length;
+    name += word;
+    if (!await key(held, 0, was, name, `${what}, word ${k + 1} in the sequence`)) return null;
+  }
+  if (done.kept < done.keys - 2) fail(`${what}: ${done.kept} of ${done.keys} keys were set from what was kept`);
+  return done;
+}
+
 // ---- the memory over many changes ----
 // sections.sgml with its document type in a file beside it, and in that
 // file 2000 elements more, none of them in the document: reading such a
@@ -641,14 +720,14 @@ async function long(rounds, most, room, what) {
     const held = session.left_behind();
     const changed = await session.change(args, said, { most });
     done.changes++;
-    if (changed.status === 'whole') {
-      done.whole++;
-      r = await session.set(args);
-      if (r.status !== 0) { fail(`${where}: the document is not set (${r.status} ${r.stderr.slice(0, 200)})`); return null; }
-    } else if (changed.status !== 0) {
+    if (changed.status !== 0) {
+      // (also 'whole': where the changes have left what they may, the
+      // session sets the document whole by itself and answers as for a
+      // change)
       fail(`${where}: answered ${changed.status} ${(changed.stderr ?? '').slice(0, 300)}`);
       return null;
-    } else {
+    } else if (changed.whole) done.whole++;
+    else {
       if (changed.declared === false) done.taken++;
       const left = session.left_behind() - held;
       done.left += left;
@@ -665,15 +744,16 @@ async function long(rounds, most, room, what) {
   if (done.taken !== set_with_kept) fail(`${what}: ${set_with_kept} changes were set with what was kept, and ${done.taken} of them took the document type of the run before`);
   if (!(done.left / Math.max(1, set_with_kept) <= took / 4)) fail(`${what}: a change left ${Math.round(done.left / Math.max(1, set_with_kept))} bytes behind, a setting takes ${took}`);
   if (session.reserve !== reserve) fail(`${what}: ${reserve} bytes were reserved for a setting, and ${session.reserve} after the changes`);
-  if (done.whole < 3) fail(`${what}: the session asked for a setting ${done.whole} times in ${done.changes} changes -- too few to say anything of the memory`);
+  if (done.whole < 3) fail(`${what}: the session set the document whole ${done.whole} times in ${done.changes} changes -- too few to say anything of the memory`);
+  if (session.anew !== done.whole) fail(`${what}: ${done.whole} changes were answered by the document set whole, and the session counts ${session.anew}`);
   if (room > 0) {
     if (session.roomy !== room) fail(`${what}: ${session.roomy} of ${room} bytes were reserved for what the changes leave`);
     if (done.memory !== setting) fail(`${what}: the memory grew from ${setting} to ${done.memory} bytes with room for what the changes leave`);
-    if (session.prepared !== before) fail(`${what}: the stylesheet was read ${session.prepared - before} times for the ${done.whole} settings the session asked for`);
+    if (session.prepared !== before) fail(`${what}: the stylesheet was read ${session.prepared - before} times for the ${done.whole} settings the session made by itself`);
   } else {
     // (and the megabyte the session asks the allocator for, to know where the memory in use ends)
     if (done.memory > setting + most + done.most_left + (1 << 20)) fail(`${what}: the memory grew to ${done.memory} bytes -- a setting takes ${setting}, the changes may leave ${most}, one left ${done.most_left} at most`);
-    if (session.prepared - before !== done.whole) fail(`${what}: the session asked for a setting ${done.whole} times and read the stylesheet ${session.prepared - before} times`);
+    if (session.prepared - before !== done.whole) fail(`${what}: the session set the document whole ${done.whole} times and read the stylesheet ${session.prepared - before} times`);
   }
   return { ...done, instances: session.prepared - before };
 }
@@ -685,14 +765,15 @@ const changed = poisoned ? await changes(Math.max(40, Math.floor(count * 0.8)), 
 const changed_poisoned = changed ? await changes(Math.min(count, 30), { SCALY_POISON: '1' }, 'changes with released pages overwritten') : null;
 const foot = changed_poisoned ? await footnotes(Math.max(60, Math.floor(count * 0.8)), {}, 'footnotes') : null;
 const foot_poisoned = foot ? await footnotes(Math.min(count, 30), { SCALY_POISON: '1' }, 'footnotes with released pages overwritten') : null;
-const lasting = foot_poisoned ? await long(Math.max(20, count >> 1), 32 << 20, 32 << 20, 'many changes') : null;
+const held_line = foot_poisoned ? await bound('a sequence in which no line ends') : null;
+const lasting = held_line ? await long(Math.max(20, count >> 1), 32 << 20, 32 << 20, 'many changes') : null;
 const growing = lasting ? await long(Math.max(20, count >> 1), 32 << 20, 0, 'many changes without room for what they leave') : null;
 
 if (changed && changed.moved === 0) fail('changes: no page was left unsaid for the indexes of its elements alone');
 if (changed && changed.resumed !== changed.deep) fail(`changes: ${changed.deep} were in a part, and ${changed.resumed} of them were set without the rules of what the part is in`);
 if (foot && (foot.moved === 0 || foot.in_note === 0 || foot.changes === 0)) fail(`footnotes: ${foot.moved} footnotes went to another page with a key, ${foot.in_note} keys in a footnote and ${foot.changes} changes were set from what was kept`);
-if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned || !foot || !foot_poisoned || !lasting || !growing) {
+if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned || !foot || !foot_poisoned || !held_line || !lasting || !growing) {
   for (const f of failures) console.log('dazzle (session): FAIL ' + f);
   process.exit(1);
 }
-console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten; ${foot.steps} keys and changes in a document with footnotes at the foot of its ${foot.pages_held} pages -- ${Object.entries(foot.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, ${foot.keys} keys set from what was kept and ${foot.changes} changes with it, ${foot.whole} set whole, each time the pages a whole run sets, a footnote on another page behind a key ${foot.moved} times, up to ${foot.most} parts of footnotes and ${foot.parted} footnotes parted; ${foot_poisoned.steps} more with released pages overwritten; ${lasting.changes} changes beside a document type of 2000 declarations, each taking the one the run before read: ${(lasting.left / Math.max(1, lasting.changes - lasting.whole) / (1 << 20)).toFixed(1)} MB left behind a change where a setting takes ${(growing.took / (1 << 20)).toFixed(0)}, a setting asked for ${lasting.whole} times, the memory the ${(lasting.memory / (1 << 20)).toFixed(0)} MB it was and no stylesheet read; ${growing.changes} more without room for what they leave: a setting asked for ${growing.whole} times and each a new instance, never more than ${(growing.memory / (1 << 20)).toFixed(0)} MB)`);
+console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten; ${foot.steps} keys and changes in a document with footnotes at the foot of its ${foot.pages_held} pages -- ${Object.entries(foot.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, ${foot.keys} keys set from what was kept and ${foot.changes} changes with it, ${foot.whole} set whole, each time the pages a whole run sets, a footnote on another page behind a key ${foot.moved} times, up to ${foot.most} parts of footnotes and ${foot.parted} footnotes parted; ${foot_poisoned.steps} more with released pages overwritten; ${held_line.keys} keys before and in a sequence in which no line ends (inhibit-line-breaks?), ${held_line.kept} set from what was kept, the pages those of a whole run; ${lasting.changes} changes beside a document type of 2000 declarations, each taking the one the run before read: ${(lasting.left / Math.max(1, lasting.changes - lasting.whole) / (1 << 20)).toFixed(1)} MB left behind a change where a setting takes ${(growing.took / (1 << 20)).toFixed(0)}, the document set whole by the session ${lasting.whole} times, the memory the ${(lasting.memory / (1 << 20)).toFixed(0)} MB it was and no stylesheet read; ${growing.changes} more without room for what they leave: set whole ${growing.whole} times and each a new instance, never more than ${(growing.memory / (1 << 20)).toFixed(0)} MB)`);

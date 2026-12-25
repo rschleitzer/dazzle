@@ -119,7 +119,17 @@ a row that is set in parts -- at least one of its lines stands under it,
 or it goes on to the next page with that part. And the block that brought
 along what stays with it is not at the head of its page: the space before
 it is the space the two have between them in the middle of a page (a
-conditional space is dropped only before what stands first).
+conditional space is dropped only before what stands first). Before a
+group set in columns (`column-set:`) a heading stays with the first lines
+of the columns: where they have no room under it, it goes to the next
+page with them, and the columns begin under it there -- and what stays
+with the next at the head of the columns (the letter of an index with its
+first entry) goes along from column to column, each as low as the first,
+and on to that page. Not here: what stays with the next as the LAST block
+of such a group does not stay with the block behind the group; a block at
+the head of a column that the balance made short stays there (the balance
+then gives that height up); and a heading of half a page or more, or one
+in a box that is open, stays where it is.
 
 ```scheme
 (element title   (make paragraph keep-with-next?: #t (process-children)))
@@ -243,6 +253,34 @@ two numbers into its FOT and for TeX and breaks no line by them.)
 (element filename
   (make sequence font-family-name: "Courier"
     break-after-chars: "-_/:" break-before-chars: "." word-wrap-char: #\U-00AC
+    (process-children)))
+```
+
+No line ends in a sequence that says `inhibit-line-breaks?: #t`, the
+standard's characteristic: not at a blank, not behind a hyphen between
+letters, not at a soft hyphen or where the patterns of a language part a
+word -- an option written with its argument (`-t pdf`), a command with a
+blank in it, the keys of a combination go to the next line whole. Nor at
+a place `break-after-chars:` and `break-before-chars:` name, where the
+sequence INHERITS them: that is the standard's sense, no line break in
+the flow object. **A sequence that names the places itself keeps them** --
+it says `inhibit-line-breaks?: #t` and the two characteristics, or the
+characteristics are said by a sequence in it --: its blanks are held and
+its long names are still broken where a name may be
+(`--fonts docbook/` and `fonts/standard`), which is what a stylesheet
+wants of an option with a path in it; to forbid those too, name the
+characters around the sequence and not on it. A sequence WIDER THAN ITS
+LINE cannot be kept so and is broken as if nothing were said, at the
+blanks and the places it has, never over the edge; what is left of it
+then is looked at again in the next line and stays whole where it has
+room. A sequence in it that says `#f` is broken as ever. `-t pdf` and
+`-t canvas` alike, and in a session a key typed before such a sequence or
+into it is set from what was kept.
+
+```scheme
+(element option
+  (make sequence font-family-name: "Courier"
+    break-after-chars: "-_/:" inhibit-line-breaks?: #t
     (process-children)))
 ```
 
@@ -964,9 +1002,21 @@ files.write('/work/doc.xml', split);
   `type` says that the text of an element between two of its child
   elements is another: the texts of that run are made anew in the tree --
   where it shows, as often as it shows, with the white space a rule took
-  off its ends taken off again --, the tree is laid out, once where every
-  element stays on its page, and the pages that are other than they were
-  are written. No stylesheet is evaluated and no document parsed. What the
+  off its ends taken off again --, the tree is laid out, and the pages
+  that are other than they were are written. **Laid out is the page
+  sequence the text is in, not the document**: a layout of the document
+  notes what it is at the head and at the end of every page sequence that
+  is in no other, and with that one sequence is set again by itself --
+  twice, as a setting lays the document out: to measure, and to set the
+  pages. Where it ends as it did and no element whose page is shown
+  somewhere (a table of contents, an index) is on another page, the pages
+  of the other sequences stand; they are neither laid out nor compared.
+  Where it does not -- a chapter a page longer, a term of the index on
+  the next page -- the document is laid out, as it is where it has no
+  page sequences; and where the sequence is most of the document (a
+  letter, a book in one page sequence) the document is laid out once, as
+  it was before, which is less than its one sequence twice. No stylesheet
+  is evaluated and no document parsed. What the
   stylesheet would have made otherwise of the new text -- a string it
   makes of a title, a rule that asks for the text -- is not seen: `type`
   is for the time between a key and the next `set`, which says what the
@@ -1010,10 +1060,17 @@ files.write('/work/doc.xml', split);
   null where none came or went), `shift_page` of `web/engine.mjs` moves a
   page that was read, and `pages` of the session are moved when asked
   for.
-  It answers `'whole'` where it cannot be done, and where the changes
-  since the last setting have left half a gigabyte in the memory: every
-  changed document read stays there until `set` gives it back. Its
-  document type does not -- where the declaration is, character for
+  The page sequence the change was processed into is laid out by itself,
+  as for a key. It answers `'whole'` where it cannot be done. Every
+  changed document read stays in the memory until a setting of the whole
+  document gives it back -- and **the session makes that setting itself**
+  where the changes have left half a gigabyte, or what room could be
+  reserved, or where a change found no memory and ended the instance: in
+  the place of the change, answered as a change (`whole` of the answer),
+  with the pages that are other than those held. A hand that does not
+  rest is answered every time, one change in so many slower than the
+  others, in a memory that does not grow. The
+  document type does not stay -- where the declaration is, character for
   character, the one the run before read, that run's document type is
   taken and the declaration not read (`declared` of the answer says
   whether it was): DocBook's is 40 MB and 45 ms of every such run, and
@@ -1024,7 +1081,15 @@ files.write('/work/doc.xml', split);
   putting the bytes back, as every setting does -- no new instance, the
   stylesheet not read again. `left_behind()` says how much it is, for a
   host that would rather set when the hand rests than at the change that
-  finds the room used up.
+  finds the room used up. In a page that cannot have the room, half of it
+  is asked for, a quarter, none; and where not even what a setting takes
+  can be had in advance, the setting makes the memory grow as far as it
+  needs and the next one begins in a new instance.
+- **What an answer cost is counted**: `laid` of it is how many pages the
+  layout set -- those of a chapter, twice, for a key in it; three and
+  four times the document's for a setting of a book with an index in
+  balanced columns (the heights the balance tries are tried in the page
+  sequence of the index, not in a layout of the document each).
 
 Measured as above on the DSSSL standard, a DocBook book of 314 pages with
 the print stylesheets of 1.79: a run of the program's kind 960 ms, a
@@ -1038,7 +1103,16 @@ document type is not read again (a phrase marked, a paragraph split or
 a section come in where few pages move: 115 ms in the standard, 50 in
 the book of 154 pages). The pages are those of a whole
 setting -- but, for the section that came in, the table of contents and
-the number of the section behind it. `tests/dazzle/session.sh` holds the pages apart
+the number of the section behind it. (Those were measured while every key
+laid the document out.) With the stylesheets for DocBook this book is set
+with, where every chapter is a page sequence and the index stands in
+balanced columns: this book, 552 pages -- a setting in a session 1.8 s
+(2.3 s while every height of the balance was a layout of the document),
+a character typed into a paragraph of its middle 5 ms (620), the Enter
+key and two paragraphs made one 90 ms (720), most of it the document
+read; 1500 characters typed one behind the other, six of them laid the
+document out, 310 ms each. A book of 262 pages: 0.8 s, 6 ms (355),
+54 ms (404). `tests/dazzle/session.sh` holds the pages apart
 against the page descriptions of the PDF suite, and against a run of the
 whole document after each: 150 keys drawn by chance, and 114 changes that
 are more than text -- paragraphs split and made one, notes and paragraphs
@@ -1048,13 +1122,24 @@ behind it; and some 120 keys and changes in a document with footnotes at the
 foot of its pages -- keys in a footnote and in what calls one, words put in
 and taken out before them so that a footnote goes to the next page with
 its line, footnotes come and gone, the paragraph that calls one split, a
-phrase marked in one. Not here: the layout begins at the first page every time, and
+phrase marked in one. `tests/dazzle/long.sh` holds, with the stylesheets
+for DocBook, what a key costs in a book of 125 pages by the pages laid
+out -- 8 for a character and for a paragraph split, where a setting lays
+out 380 --, and the memory over 300 changes with room for a few, each
+answered, also in a module that cannot have more memory than a setting
+takes and a little. Not here: a page sequence that ends otherwise than it
+did is not followed by setting only what is behind it -- the document is
+laid out, and so is one without page sequences, or with all of it in one;
 the changed document is read whole -- most of what such a change still
 takes; a changed
-document read stays in the memory until the next `set` (40 MB for the
-standard, 20 for the book of 154 pages: a dozen changes of the one and
-two dozen of the other fill the room, and the next is a setting, 750 and
-430 ms), and what is kept of the elements for `change` is 60 MB of a
+document read stays in the memory until the next setting of the whole
+document, 2 KB an element and 22 bytes a character with DocBook's
+document type (40 MB for the
+standard, 20 for the book of 154 pages, 58 for the book of 262 and 110
+for this one: half a dozen changes of the one and four of the other fill
+the room, and the next is a setting, 0.8 and 1.8 s -- giving a document
+read back without one needs an interpreter that forgets it), and what is
+kept of the elements for `change` is 60 MB of a
 setting of it; the session keeps the memory of the largest setting, the
 room for the changes -- reserved, and used as far as they get -- and the
 bytes of the stylesheet loaded beside it (80 MB for 1.79).
@@ -1369,9 +1454,12 @@ key set from what the engine kept -- against runs of the whole document,
 and the memory over some hundred changes beside a document type of two
 thousand declarations: the document type taken and not read, the memory
 what it was after the first settings, no stylesheet read for the settings
-the session asks for; and without room for what the changes leave, never
+the session makes; and without room for what the changes leave, never
 more than a setting, what they may leave and one change, with as much
-reserved for a setting at the end as at the beginning. With Chrome as well, it drives both pages in headless
+reserved for a setting at the end as at the beginning;
+`tests/dazzle/long.sh` holds the work of a key in a book -- the pages of
+its chapter laid out, not the book's -- and hundreds of changes each
+answered in a memory that does not grow. With Chrome as well, it drives both pages in headless
 Chrome as a reader does (`tests/sgml/page.sh`, `tests/dazzle/page.sh`). A
 suite whose tool is missing is skipped by name.
 

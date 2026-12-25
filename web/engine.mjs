@@ -107,7 +107,8 @@ export class Engine {
 //    they stay in it the memory does not grow, and the next set() gives
 //    all of it back by putting the bytes back -- no new instance, the
 //    stylesheet not read again. Reserved is not used: the pages of a
-//    memory nothing was written to are not there.
+//    memory nothing was written to are not there. Where the room is used
+//    up, change() makes that setting itself and answers as for a change.
 //  - type() is for the time between a key and the next set(): it is what
 //    the pages are if the stylesheet makes of the new text what it made of
 //    the old. set() says what they are.
@@ -200,8 +201,10 @@ export class Session {
     this.run_since = false;
     // the memory when the last set() returned: what a setting takes
     this.set_size = 0;
-    // how often the stylesheet was read
+    // how often the stylesheet was read, and how often the document was
+    // set whole in the place of a change, to give the memory back
     this.prepared = 0;
+    this.anew = 0;
     // the pages as they were said last (`pages`), and what they share; of
     // a page not said since elements came or went before its own, the
     // changes its indexes are still to be moved by
@@ -345,12 +348,19 @@ export class Session {
       }
       said = loaded.stderr;
       // (what a setting takes, and room for what the changes leave -- half
-      // of it, a quarter, none, where the memory cannot be had)
-      let behind, roomy = Math.max(0, Math.min(this.room, 0x7fff0000 - this.reserve));
+      // of it, a quarter, none, where the memory cannot be had; and where
+      // not even what a setting takes can be had BEFORE it, half of that,
+      // a quarter: the setting then makes the memory grow as far as it
+      // needs, and the next one begins anew -- a page that has just the
+      // memory for a setting sets, where asking for all of it in advance
+      // ended in "no memory")
+      let behind, reserve = this.reserve, roomy = Math.max(0, Math.min(this.room, 0x7fff0000 - reserve));
       for (;;) {
-        behind = await this.library.call('dazzle_reserve', this.reserve + roomy);
-        if (behind.status !== 0 || behind.value >>> 0 !== 0 || roomy === 0) break;
-        roomy = roomy > (32 << 20) ? roomy >>> 1 : 0;
+        behind = await this.library.call('dazzle_reserve', reserve + roomy);
+        if (behind.status !== 0 || behind.value >>> 0 !== 0) break;
+        if (roomy > 0) roomy = roomy > (32 << 20) ? roomy >>> 1 : 0;
+        else if (reserve > (1 << 20)) reserve >>>= 1;
+        else break;
       }
       this.roomy = roomy;
       const end = behind.status === 0 ? behind.value >>> 0 : 0;
@@ -381,14 +391,30 @@ export class Session {
     const read = run.value === 0 ? this.#read() : null;
     if (!read) return { status: run.value !== 0 ? run.value : 'no page description', stdout: run.stdout, stderr: said + run.stderr, head: '', count: 0, changed: [] };
     this.typable = true;
-    return { status: 0, stdout: run.stdout, stderr: said + run.stderr, ...read };
+    return { status: 0, stdout: run.stdout, stderr: said + run.stderr, laid: await this.#laid(), ...read };
   }
 
-  // The own characters of `element` from `from` on, `count` of them -- all
-  // its text between two of its child elements, or between one and an end
-  // of it -- are now `text`. { status: 0, head, count, changed } with the
-  // pages set again; { status: 'whole' } where that is not to be had from
-  // what is kept, and nothing is changed.
+  // how many pages the layout set for the call before: all of them, twice
+  // and more, where the document was laid out; those of one page sequence
+  // where a key or a change was set there by itself
+  async #laid() {
+    const asked = await this.library.call('dazzle_laid');
+    return asked.status === 0 ? asked.value : 0;
+  }
+
+  // The document as its file has it now, set whole, in the place of a
+  // change that cannot be set with what is kept because the memory does
+  // not hold it: the answer is that of a change -- the pages that are
+  // other than those held, which are moved first where elements came or
+  // went -- and `whole` of it is true.
+  async #anew(args, shift) {
+    if (shift) for (let i = 0; i < this.held.length; i++) if (this.held[i]) (this.moves[i] ??= []).push(shift);
+    const set = await this.set(args);
+    if (set.status !== 0) return set;
+    this.anew++;
+    return { ...set, resumed: false, declared: true, shift, whole: true };
+  }
+
   // The document `set` set last, CHANGED (its file is written): what
   // changed is in the element `parent` (its index among the document's
   // elements, before and now) -- from the element `at` on, `now` elements
@@ -407,25 +433,51 @@ export class Session {
   // run leaves what it read in the memory -- the document, not its
   // document type: where the declaration is the one the run before read,
   // that run's is taken (`declared` of the answer is false then) --, and
-  // the next `set` gives it back. The answer is 'whole' where the changes
-  // since the last setting have left more than `most` bytes (the
-  // session's `room` unless told another), and, as long as that is no
-  // more than the room reserved, where a change like the largest so far
-  // would not fit into what is left of it: the setting that follows then
-  // needs no new instance. `left_behind()` says how far that is.
+  // a setting of the whole document gives it back. THE SESSION MAKES THAT
+  // SETTING ITSELF, in the place of the change, and answers as for a
+  // change (`whole` of the answer is true, `resumed` false; the pages said
+  // are those that are other than the pages held, moved first where
+  // elements came or went): where the changes since the last setting
+  // have left more than `most` bytes (the session's `room` unless told
+  // another, and never more than the room that could be reserved); where,
+  // as long as that is no more than the room reserved, a change like the
+  // largest so far would not fit into what is left of it -- the setting
+  // then needs no new instance --; and where the run of the change ended
+  // the instance, the memory not to be had (`failed` of the answer says
+  // what it ended with). So a hand that does not rest is answered every
+  // time, one key in so many slower than the others, and the memory is
+  // what a setting and the room take. `left_behind()` says how far the
+  // room is used, for a host that would rather set when the hand rests.
+  // `laid` of every answer -- of `set` and `type` too -- is how many pages
+  // the layout set for it: those of the page sequences the change is in
+  // where they could be set by themselves, a multiple of the document's
+  // where it was laid out.
   async change(args, { parent, at, was, now }, { most = this.room } = {}) {
-    if (!this.typable || !this.library.instance || this.left_behind() > most) return { status: 'whole', stdout: '', stderr: '' };
-    if (most <= this.roomy && (this.library.memory_bytes() > this.size || this.top + this.step + (this.step >>> 1) > this.size)) return { status: 'whole', stdout: '', stderr: '' };
+    if (!this.typable || !this.library.instance) return { status: 'whole', stdout: '', stderr: '' };
+    const shift = was !== now ? { at, was, now } : null;
+    // (the room reserved is what the changes may leave where less than
+    // `room` could be had: behind it the memory grows, and a page may not
+    // have what it grows by)
+    if (this.roomy > 0 && most > this.roomy) most = this.roomy;
+    // The changes have left what they may, or one like the largest so far
+    // would not fit into what is left of the room: the memory is given
+    // back by setting the document whole -- here, so that whoever asked
+    // for a change gets the answer of one.
+    if (this.left_behind() > most) return this.#anew(args, shift);
+    if (most <= this.roomy && (this.library.memory_bytes() > this.size || this.top + this.step + (this.step >>> 1) > this.size)) return this.#anew(args, shift);
     this.typable = false;
     const run = await this.library.call('dazzle_change', this.#lay(args).at, args.length, parent, at, was, now);
     if (run.status !== 0) {
+      // (the instance is gone -- no memory to be had, a trap: the document
+      // is set whole in a new one, which says what it is)
       this.bytes = null;
-      return { status: run.status, stdout: run.stdout, stderr: run.stderr, head: '', count: 0, changed: [] };
+      const set = await this.#anew(args, shift);
+      if (set.status !== 0) return { status: run.status, stdout: run.stdout + set.stdout, stderr: run.stderr + set.stderr, head: '', count: 0, changed: [] };
+      return { ...set, failed: run.status };
     }
     // (where elements came or went, a page the engine wrote is said even
     // if it reads as it did: its indexes are those of now, and every page
     // NOT said has the indexes of before -- moved when asked for)
-    const shift = was !== now ? { at, was, now } : null;
     const read = run.value === 0 ? this.#read(shift !== null) : null;
     if (!read) return { status: 'whole', stdout: run.stdout, stderr: run.stderr };
     this.typable = true;
@@ -438,17 +490,27 @@ export class Session {
       const said = new Set(read.changed.map(([number]) => number));
       for (let i = 0; i < this.held.length; i++) if (!said.has(i)) (this.moves[i] ??= []).push(shift);
     }
-    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, declared, shift, ...read };
+    return { status: 0, stdout: run.stdout, stderr: run.stderr, resumed, declared, shift, laid: await this.#laid(), ...read };
   }
 
+  // The own characters of `element` from `from` on, `count` of them -- all
+  // its text between two of its child elements, or between one and an end
+  // of it -- are now `text`. { status: 0, head, count, changed, laid } with
+  // the pages set again; { status: 'whole' } where that is not to be had
+  // from what is kept, and nothing is changed -- also where the run ended
+  // the instance (`failed` says with what): the setting that follows
+  // makes a new one.
   async type(element, from, count, text) {
     if (!this.typable || !this.library.instance) return { status: 'whole', stderr: '' };
     const laid = this.library.put(text);
     const run = await this.library.call('dazzle_type', element, from, count, laid.at, laid.length);
     if (run.status !== 0) {
+      // (the instance is gone -- no memory to be had, a trap: not to be
+      // had from what is kept, and the setting that follows makes a new
+      // one; `failed` says what the run ended with)
       this.bytes = null;
       this.typable = false;
-      return { status: run.status, stderr: run.stderr };
+      return { status: 'whole', stderr: '', failed: run.status, said: run.stderr };
     }
     if (run.value === 1) return { status: 'whole', stderr: run.stderr };
     const read = run.value === 0 ? this.#read() : null;
@@ -456,6 +518,6 @@ export class Session {
       this.typable = false;
       return { status: run.value !== 0 ? run.value : 'no page description', stderr: run.stderr };
     }
-    return { status: 0, stderr: run.stderr, ...read };
+    return { status: 0, stderr: run.stderr, laid: await this.#laid(), ...read };
   }
 }

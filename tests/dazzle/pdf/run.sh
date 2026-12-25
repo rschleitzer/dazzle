@@ -144,6 +144,24 @@
 # the page, and the conditional space before it is kept as in the middle
 # of one.
 #
+# bound: a sequence in which no line ends (inhibit-line-breaks?: #t) -- an
+# option with its argument, the keys of a combination, which go to the
+# next line whole where the same paragraph with nothing said ends a line
+# at their blanks; justified; a hyphen between letters, a soft hyphen and
+# a place the patterns find, none of them a place there; the places
+# break-after-chars: names, none where the sequence inherits them and
+# places where it names them itself, its blank held; a sequence wider
+# than its line, broken as if nothing were said; one in one, and one in
+# it that says #f; in the cells of a table.
+#
+# heads: a heading that stays with what follows before a group set in
+# columns (column-set:) -- it stays with the first lines of the columns:
+# where they have no room under it, it goes to the next page with them;
+# a letter that stands first in the columns goes with its first entry,
+# and the heading with both; where the first lines have room the heading
+# stays and the columns go on; before columns that are balanced; a
+# heading of two lines; two headings one under the other.
+#
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
 # dazzle-net) -- each set with -t canvas and no font files, its page
@@ -277,6 +295,8 @@ run_case wraps
 run_case names
 run_case balance
 run_case room
+run_case bound "" patterns
+run_case heads
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one
