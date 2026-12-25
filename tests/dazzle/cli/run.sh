@@ -660,4 +660,84 @@ for option in sgml sgml-raw sgml-html; do
   fi
 done
 
+# file-copy, the class of the transformation backend that lays a file beside
+# the files it writes, and the procedure a stylesheet asks for a class
+# (copy.dsl). The file copied holds every byte value and a line end of each
+# kind: it must come out byte for byte under each of the four options, in
+# directories the copy makes (all levels), below a directory flow object,
+# through a port; once where it is asked for twice; not opened for writing
+# where it lies with these bytes already -- one such file may not be written
+# at all, and the source copied onto itself is the other; and written where
+# other bytes lie. What cannot be read and a name that leaves the output are
+# said, nothing is written for them, the run goes on and its own output is
+# whole. (The exit status of such a run is that of one with an entity whose
+# file cannot be opened, and is not held here.)
+WC="$(mktemp -d)"
+copy_fixture() {
+  mkdir -p "$1/src" "$1/there"
+  for i in $(seq 0 255); do printf "\\$(printf '%03o' "$i")"; done > "$1/src/all.bin"
+  printf 'a\r\nb\rc\nd' >> "$1/src/all.bin"
+  printf 'other' > "$1/src/other.bin"
+  : > "$1/src/empty.bin"
+  cp "$1/src/all.bin" "$1/there/same.bin"
+  chmod 444 "$1/there/same.bin"
+  printf 'old' > "$1/there/old.bin"
+}
+wantC='<known file-copy="yes" directory="yes" element="yes" paragraph="yes" sequence="yes" page-footnote="no" nonsense="no" of-the-standard="no"></known>end'
+wantCerr='PROG:E: cannot copy file "src/other.bin" to "site/fig/all.bin" (already copied from "src/all.bin")
+PROG:E: cannot copy file "src/none.bin" (No such file or directory)
+PROG:E: cannot copy file "src" (is a directory)
+PROG:E: cannot copy file "src/all.bin" (the system-id is empty)
+PROG:E: cannot copy file "src/all.bin" to "/all.bin" (the system-id is an absolute path)
+PROG:E: cannot copy file "src/all.bin" to "a/../../all.bin" (the system-id has a .. part)
+PROG:E: cannot copy file "src/all.bin" to ".." (the system-id has a .. part)'
+wantCfiles='a/..b/all.bin a/b/c/all.bin a/empty.bin a/url.bin port/all.bin site/fig/all.bin site/page.txt src/all.bin src/empty.bin src/other.bin there/old.bin there/same.bin '
+for option in sgml sgml-raw sgml-html xml; do
+  copy_fixture "$WC/$option"
+  gotC="$(cd "$WC/$option" && SCALY_HOME="$ROOT" "$OUT" -t "$option" -d "$HERE/copy.dsl" "$HERE/suite.sgml" 2>"$WC/$option.err")"
+  errC="$(sed "s|^$OUT|PROG|" "$WC/$option.err")"
+  filesC="$(cd "$WC/$option" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')"
+  badC=""
+  [ "$(wc -c < "$WC/$option/src/all.bin" | tr -d ' ')" = 264 ] || badC="$badC the fixture"
+  for f in a/b/c/all.bin a/url.bin a/..b/all.bin port/all.bin site/fig/all.bin there/same.bin there/old.bin; do
+    cmp -s "$WC/$option/src/all.bin" "$WC/$option/$f" || badC="$badC $f"
+  done
+  [ -s "$WC/$option/a/empty.bin" ] && badC="$badC a/empty.bin"
+  [ "$(cat "$WC/$option/site/page.txt" 2>/dev/null)" = page ] || badC="$badC site/page.txt"
+  # the output itself: only the option that writes a tag on one line and
+  # closes an element as SGML does is held here; the files are, under all
+  if [ "$option" = sgml-raw ] && [ "$gotC" != "$wantC" ]; then badC="$badC the output"; fi
+  case "$gotC" in *of-the-standard*end) ;; *) badC="$badC the output's end" ;; esac
+  if [ -n "$badC" ] || [ "$errC" != "$wantCerr" ] || [ "$filesC" != "$wantCfiles" ]; then
+    echo "dazzle-cli: FAIL file-copy -t $option (wrong:${badC:- nothing})"
+    echo "  got:   $(printf '%s' "$gotC" | cat -v)"
+    echo "  files: $filesC"
+    echo "  err:   $errC"
+    exit 1
+  fi
+done
+# ... and under a backend that is not the transformation's the flow object is
+# nothing: no file, no word -- of what cannot be read either.
+copy_fixture "$WC/pdf"
+( cd "$WC/pdf" && SCALY_HOME="$ROOT" DAZZLE_FONTS= "$OUT" -t pdf -o copy.pdf -d "$HERE/copy.dsl" "$HERE/suite.sgml" > "$WC/pdf.out" 2> "$WC/pdf.err" )
+rcP=$?
+filesP="$(cd "$WC/pdf" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')"
+if [ "$rcP" -ne 0 ] || [ -s "$WC/pdf.out" ] || [ -s "$WC/pdf.err" ] \
+   || [ "$filesP" != 'copy.pdf src/all.bin src/empty.bin src/other.bin there/old.bin there/same.bin ' ] \
+   || [ "$(cat "$WC/pdf/there/old.bin")" != old ]; then
+  echo "dazzle-cli: FAIL file-copy -t pdf (rc=$rcP)"
+  echo "  files: $filesP"
+  echo "  said:  $(head -3 "$WC/pdf.out" "$WC/pdf.err")"
+  exit 1
+fi
+# The procedure is asked with a string.
+printf '(define class-known? (external-procedure "UNREGISTERED::Dazzle//Procedure::flow-object-class?"))\n(root (literal (if (class-known? 7) "yes" "no")))\n' > "$WC/asked.dsl"
+SCALY_HOME="$ROOT" "$OUT" -t sgml -d "$WC/asked.dsl" "$HERE/suite.sgml" > /dev/null 2> "$WC/asked.err"
+if ! grep -qF ':E: 1st argument for primitive "flow-object-class?" of wrong type: "7" not a string' "$WC/asked.err"; then
+  echo "dazzle-cli: FAIL flow-object-class? asked with a number"
+  echo "  err: $(head -2 "$WC/asked.err")"
+  exit 1
+fi
+chmod -R u+w "$WC"; rm -rf "$WC"
+
 echo "dazzle-cli: PASS"

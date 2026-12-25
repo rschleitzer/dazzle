@@ -21,6 +21,11 @@ use scaly.containers.String.String
 use scaly.containers.StringBuilder.StringBuilder
 use scaly.os.File.File
 use scaly.memory.runtime.fwrite
+use scaly.memory.runtime.fread
+use scaly.memory.runtime.rewind
+use scaly.memory.runtime.memcmp
+use scaly.memory.runtime.scaly_eio_seek
+use scaly.memory.runtime.scaly_eio_tell
 use scaly.os.Directory.Directory
 use dazzle.TestScratch.TestScratch
 use opensp.StringC.StringC
@@ -96,12 +101,15 @@ define TransformFOTBuilder
     ; files an `entity` names that could not be opened, written or closed:
     ; each is said where it happens, and the program's exit status is 1
     var file_errors: int
+    ; what file-copy has laid down in this run: the name written under and
+    ; the source it came from, two entries a file
+    copied: ref[Array[String]]
 )
 {
     function make(host: ref[Page], xml: bool) returns ref[TransformFOTBuilder]
     {
         let r Array[u32]^host()
-        let f &TransformFOTBuilder^host(r, r, xml, false, false, TFB_MIDDLE, Array[StringC]^host(), 0, Array[TfbOpenFile]^host(), 0, Array[String]^host(), 0, host, 0)
+        let f &TransformFOTBuilder^host(r, r, xml, false, false, TFB_MIDDLE, Array[StringC]^host(), 0, Array[TfbOpenFile]^host(), 0, Array[String]^host(), 0, host, 0, Array[String]^host())
         ; NB the reference -t xml emits NO <?xml?> declaration (verified
         ; against the reference dazzle) — xml only switches the escaping
         ; and the empty-element/PI closers.
@@ -659,6 +667,241 @@ define TransformFOTBuilder
             this.dir_count := this.dir_count - 1
     }
 
+    ; --- file-copy flow object: a file laid beside the output ---------------
+    ; Not in the original. `source` is read WHOLE -- a relative name from the
+    ; directory the run was started in, as the PDF backend reads the file of
+    ; an external-graphic, and a file URL is its path as there -- and then
+    ; written, byte for byte, under `system_id` below the directories that
+    ; are open (as an entity's file is named), every directory on the way
+    ; made. A file that is there with exactly those bytes is left alone: so a
+    ; source that IS the destination (a run started where its pages go) is
+    ; never opened for writing, and no two paths have to be compared -- which
+    ; no C library does alike on every system this is built for.
+    ; The name must stay below where the output goes: an empty one, an
+    ; absolute one and one with a `..` part are refused. A file is copied
+    ; once in a run: the same name asked for again from the same source is
+    ; nothing and reads nothing; from another source it is nothing where
+    ; that one has the same bytes, and else a message, and the first stays.
+    ; Nothing of it reaches the output stream or the record-end state. What
+    ; fails -- a source not read, a name refused, a second source for a name,
+    ; a file not written -- is a file error as an entity's is, and counted
+    ; with those (file_errors).
+    procedure file_copy(mutable this: ref[TransformFOTBuilder], source: StringC, system_id: StringC)
+    {
+        let given this.stringc_to_string(source)
+        let name this.stringc_to_string(system_id)
+        let refused TransformFOTBuilder.name_refused(name)
+        if refused = 1
+        {
+            this.copy_error(given, name, "the system-id is empty")
+            return
+        }
+        if refused = 2
+        {
+            this.copy_error(given, name, "the system-id is an absolute path")
+            return
+        }
+        if refused = 3
+        {
+            this.copy_error(given, name, "the system-id has a .. part")
+            return
+        }
+        var full name
+        if this.dir_count > 0
+        {
+            let dp this.dir_stack.get(this.dir_count - 1)
+            if dp <> null
+            {
+                let dir *dp
+                if dir.get_length() > 0
+                    full := this.join_path(dir, name)
+            }
+        }
+        ; laid down in this run already? From this source: nothing to do.
+        ; From another: `again`, and its bytes decide below.
+        var again false
+        var k: size_t 0
+        while (again = false) and ((k + 1) < this.copied.get_length())
+        {
+            let wp this.copied.get(k)
+            let fp this.copied.get(k + 1)
+            if (wp <> null) and (fp <> null)
+            {
+                let written *wp
+                let first *fp
+                if written.equals(full)
+                {
+                    if first.equals(given)
+                        return
+                    again := true
+                }
+            }
+            if again = false
+                k := k + 2
+        }
+        ; a file URL is its path
+        var opened source
+        if (source.get_size() > 7) and (source.get(0) = 0x66) and (source.get(4) = 0x3A) and (source.get(5) = 0x2F) and (source.get(6) = 0x2F)
+            opened := source.substr(7, source.get_size() - 7)
+        let path this.stringc_to_string(opened)
+        if Directory.is_directory(path)
+        {
+            this.copy_error(given, String(), "is a directory")
+            return
+        }
+        ; the bytes of both files lie on a region of this call alone
+        let region this.host.allocate_exclusive_page()
+        var read false
+        let bytes this.whole_file(region, path, &read)
+        if read = false
+            this.copy_error(given, String(), strerror(scaly_eio_errno()))
+        else
+        {
+            var same false
+            if Directory.is_directory(full) = false
+            {
+                var there false
+                let lying this.whole_file(region, full, &there)
+                if there and (lying.length = bytes.length)
+                {
+                    same := true
+                    if bytes.length > 0
+                        same := memcmp(lying.data as pointer[void], bytes.data as pointer[void], bytes.length as c_size) = 0
+                }
+            }
+            var done same
+            if again
+            {
+                ; the name was written in this run: it is not written twice
+                done := false
+                if same = false
+                {
+                    let fp this.copied.get(k + 1)
+                    if fp <> null
+                    {
+                        let first *fp
+                        let why "already copied from \"`first`\""
+                        this.copy_error(given, full, why.to_c_string())
+                    }
+                }
+            }
+            else if same = false
+            {
+                ; every directory of the name that is missing; those of the
+                ; directory flow objects are theirs to make
+                var at full.get_length() - name.get_length()
+                at := at + 1
+                while at < full.get_length()
+                {
+                    if full.get(at) = 0x2F
+                    {
+                        let upto String(full.get_buffer() as pointer[const_char], at)
+                        if Directory.is_directory(upto) = false
+                            Directory.create(upto)
+                    }
+                    at := at + 1
+                }
+                let fh fopen(full.to_c_string(), "wb")
+                if fh = null
+                    this.file_error("cannot open output file ", full, scaly_eio_errno())
+                else
+                {
+                    var wrote: size_t 0
+                    if bytes.length > 0
+                        wrote := fwrite(bytes.data as pointer[void], 1, bytes.length as c_size, fh) as size_t
+                    done := wrote = bytes.length
+                    if fclose(fh) <> 0
+                        done := false
+                    if done = false
+                        this.file_error("cannot write output file ", full, scaly_eio_errno())
+                }
+            }
+            if done
+            {
+                ; kept on the run region, as the names of the directories are
+                let hp this.host
+                this.copied.add(String^hp(full.to_c_string(), full.get_length()))
+                this.copied.add(String^hp(given.to_c_string(), given.get_length()))
+            }
+        }
+        this.host.deallocate_exclusive_page(region)
+    }
+
+    ; why a file is not written under this name: 0 it may be, 1 the name is
+    ; empty, 2 absolute, 3 it has a part that is `..`. A path is said with
+    ; slashes; a backslash is a character of a name.
+    function name_refused(name: String) returns int
+    {
+        let n name.get_length()
+        if n = 0
+            return 1
+        if name.get(0) = 0x2F
+            return 2
+        var from: size_t 0
+        var i: size_t 0
+        while i <= n
+        {
+            var ends i = n
+            if ends = false
+                ends := name.get(i) = 0x2F
+            if ends
+            {
+                if ((i - from) = 2) and (name.get(from) = 0x2E) and (name.get(from + 1) = 0x2E)
+                    return 3
+                from := i + 1
+            }
+            i := i + 1
+        }
+        0
+    }
+
+    ; A file whole, on `region`; `got` says whether it was read (an empty
+    ; file is one that was), and errno why it was not.
+    procedure whole_file(this: ref[TransformFOTBuilder], region: ref[Page], path: String, mutable got: ref[bool]) returns Slice[u8]
+    {
+        got := false
+        let fh fopen(path.to_c_string(), "rb")
+        if fh = null
+            return allocate_slice[u8](region, 1).slice_to(0)
+        scaly_eio_seek(fh, 0, 2)
+        let size scaly_eio_tell(fh)
+        rewind(fh)
+        if size < 0
+        {
+            fclose(fh)
+            return allocate_slice[u8](region, 1).slice_to(0)
+        }
+        let bytes allocate_slice[u8](region, (size as size_t) + 1)
+        var count: size_t 0
+        if size > 0
+            count := fread(bytes.data as pointer[void], 1, size as c_size, fh) as size_t
+        fclose(fh)
+        if count = (size as size_t)
+            got := true
+        bytes.slice_to(count)
+    }
+
+    ; `<argv0>:E: cannot copy file "<source>" to "<name>" (<why>)` on stderr,
+    ; the shape of file_error, and counted as one; without a name,
+    ; `... "<source>" (<why>)`.
+    procedure copy_error(mutable this: ref[TransformFOTBuilder], source: String, name: String, why: pointer[const_char])
+    {
+        this.file_errors := this.file_errors + 1
+        if tfb_prog <> null
+            scaly_eputs(tfb_prog)
+        scaly_eputs ":E: cannot copy file \""
+        scaly_eputs(source.to_c_string())
+        if name.get_length() > 0
+        {
+            scaly_eputs "\" to \""
+            scaly_eputs(name.to_c_string())
+        }
+        scaly_eputs "\" ("
+        scaly_eputs(why)
+        scaly_eputs ")"
+        scaly_eputnl()
+    }
+
     ; --- helpers ------------------------------------------------------------
     ; StringC (u32 codepoints) -> scaly String via UTF-8 (opensp CodingSystem).
     ; NB the returned String's buffer is allocated on `host` (the run region),
@@ -875,6 +1118,22 @@ define TransformFOTBuilder
         let got5 fb5.root_to_stringc(host)
         if got5.get_size() <> 0
             return -7
+
+        ; 6. file-copy: that file under another name, its directories made;
+        ; a name that leaves the output is refused and writes nothing
+        fb5.start_directory(StringC(tfb_dir.to_c_string()))
+        fb5.file_copy(StringC(tfb_out.to_c_string()), StringC("copy/sub/out.sgml"))
+        fb5.end_directory()
+        let tfb_copy TestScratch.path("dazzle_tfb_test/copy/sub/out.sgml")
+        let copied File.read_to_string(tfb_copy)
+        if copied.equals(String("body")) = false
+            return -9
+        if TransformFOTBuilder.name_refused(String("a/../b")) <> 3
+            return -10
+        if TransformFOTBuilder.name_refused(String("a/..b/c.svg")) <> 0
+            return -11
+        if fb5.root_to_stringc(host).get_size() <> 0
+            return -12
 
         0
     }

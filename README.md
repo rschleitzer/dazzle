@@ -445,6 +445,71 @@ it, so a stylesheet can lay out a whole tree of generated files.
     (make formatting-instruction data: "content")))
 ```
 
+A second one, in the Scaly engine only: the `file-copy` flow object class,
+for a file the output needs beside it as it is -- a picture a page of HTML
+shows. It has no content and two characteristics, both strings: `source:`,
+the file to read, and `system-id:`, the name to write it under.
+
+```scheme
+(declare-flow-object-class file-copy
+  "UNREGISTERED::Dazzle//Flow Object Class::file-copy")
+
+(make directory path: "site"
+  (make file-copy source: "fig/plan.svg" system-id: "fig/plan.svg"))
+```
+
+The transformation backend, under each of its options, reads the source
+whole and writes the same bytes: nothing is recoded and no line end is
+touched. A relative `source:` is taken from the directory the engine is
+started in, as the PDF backend takes the file of an `external-graphic`, and
+a file URL is its path. The name is joined to the directories that are open,
+as an entity's is, and every directory of it that is missing is made, all
+levels -- the directories of the `directory` flow objects themselves are
+theirs to make, one level each. A file that lies there with exactly those
+bytes is left alone, so a source that is its own destination is never opened
+for writing; a file copied once in a run is not copied again, and a second
+source of other bytes for a name already written in that run is told and
+not written.
+
+The copy stays below where the output goes: a `system-id:` that is empty,
+absolute (it begins with a slash) or has a part `..` is refused, and nothing
+is written. A path is said with slashes; a backslash is a character of a
+name, and the engine makes nothing more of it on Windows. A source that
+cannot be read is one message, `cannot copy file "fig/none.svg" (No such
+file or directory)`, and nothing is written for it. After any of these the
+run goes on and its other output is whole; it ends with the status of a run
+in which an `entity`'s file cannot be opened. Nothing of a copy is written
+to the output itself. Under every other backend the flow object is nothing and
+says nothing: no file, no message. What it does not do: copy a directory,
+or read a source by a catalog or from where the document lies.
+
+An engine without the class takes the declaration without a word and then
+refuses the two keywords, so a stylesheet that is to run with an older
+engine too asks first. `external-procedure` answers `#f` for a procedure an
+engine has not, and this one answers whether the engine has a flow object
+class of a public identifier:
+
+```scheme
+(define class-known?
+  (or (external-procedure
+        "UNREGISTERED::Dazzle//Procedure::flow-object-class?")
+      (lambda (id) #f)))
+
+(define copies?
+  (class-known? "UNREGISTERED::Dazzle//Flow Object Class::file-copy"))
+```
+
+The answer is the one the declaration would give under the backend of the
+run: `#t` for `directory` under `-t sgml` and `#f` under `-t pdf`, where it
+is an unknown class; `#f` for an identifier the engine does not know. A
+class of the standard needs no declaration and is asked as
+`"ISO/IEC 10179:1996//Flow Object Class::paragraph"`, the way a procedure
+of the standard is named to `external-procedure`. An argument that is no
+string is an error. The procedure is written with the `or` above and not
+called as `(and p (p "..."))` on a name defined as the procedure: an engine
+without it then says `call of non-function object "#f"` where it compiles
+the call, though the answer is right.
+
 ## Performance
 
 Measured on a code generator in daily use:

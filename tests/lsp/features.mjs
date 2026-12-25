@@ -438,7 +438,8 @@ check('in a declare-characteristic: the identifiers of the characteristics, each
     && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::footnote-separator-length' && /a length, read under -t pdf/.test(i.detail)
     && i.textEdit.newText === i.label && i.textEdit.range.start.character === 40 && i.textEdit.range.end.character === 92), result.items.slice(0, 2));
 result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::James Clark//Flow Object Class::element"', 1)));
-check('in a declare-flow-object-class: those of the classes', result.items.length === 11 && labels(result).includes('UNREGISTERED::Sebastian Rahtz//Flow Object Class::page-footnote'), labels(result));
+check('in a declare-flow-object-class: those of the classes', result.items.length === 12 && labels(result).includes('UNREGISTERED::Sebastian Rahtz//Flow Object Class::page-footnote')
+  && labels(result).includes('UNREGISTERED::Dazzle//Flow Object Class::file-copy'), labels(result));
 result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::James Clark//Procedure::debug"', 1)));
 check('in an external-procedure: the procedures, the standard\'s among them',
   labels(result).includes('UNREGISTERED::James Clark//Procedure::if-first-page') && labels(result).includes('ISO/IEC 10179:1996//Procedure::car'), result.items.length);
