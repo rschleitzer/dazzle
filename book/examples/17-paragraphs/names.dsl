@@ -17,18 +17,20 @@
     (make paragraph
       text)))
 
-(define (typewriter behind before sign)
+(define (typewriter behind before least sign)
   (make sequence
     font-family-name: "Courier"
     break-after-chars: behind
     break-before-chars: before
+    hyphenation-remain-char-count: least
+    hyphenation-push-char-count: least
     word-wrap-char: sign
     (process-children)))
 
 (element notice
   (make simple-page-sequence
     page-width: 60mm
-    page-height: 180mm
+    page-height: 210mm
     left-margin: 10mm
     right-margin: 10mm
     top-margin: 10mm
@@ -42,16 +44,16 @@
              (process-children))
     (setting "The places of a name"
              (with-mode places (process-children)))
-    (setting "The places, and a sign"
+    (setting "Five letters, and a sign"
              (with-mode signed (process-children)))))
 
 (element name
-  (typewriter "" "" #f))
+  (typewriter "" "" 2 #f))
 
 (mode places
   (element name
-    (typewriter "-_/:" "." #f)))
+    (typewriter "-_/:" "." 2 #f)))
 
 (mode signed
   (element name
-    (typewriter "-_/:" "." #\+)))
+    (typewriter "-_/:" "." 5 #\+)))

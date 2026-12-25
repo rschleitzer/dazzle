@@ -289,7 +289,7 @@ def inherited_tables():
                             + '; read and not acted on under the other backends.').strip()
                 rows.append([row_of(name + ':'), value, initial, text])
         if rows:
-            out.append(table([5, 5, 2, 7], ['Characteristic', 'Value', 'Initially', 'What it says'], rows))
+            out.append(table([9, 8, 6, 12], ['Characteristic', 'Value', 'Initially', 'What it says'], rows))
     return '\n\n'.join(out)
 
 def words(items):

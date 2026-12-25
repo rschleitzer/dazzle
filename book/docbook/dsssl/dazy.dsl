@@ -6,6 +6,10 @@
 <!ENTITY text-en  SYSTEM "text-en.dsl">
 <!ENTITY text-de  SYSTEM "text-de.dsl">
 <!ENTITY labels   SYSTEM "labels.dsl">
+<!ENTITY numbers  SYSTEM "numbers.dsl">
+<!ENTITY structure SYSTEM "structure.dsl">
+<!ENTITY references SYSTEM "references.dsl">
+<!ENTITY filing   SYSTEM "filing.dsl">
 <!ENTITY pages    SYSTEM "pages.dsl">
 <!ENTITY titlepage SYSTEM "titlepage.dsl">
 <!ENTITY book     SYSTEM "book.dsl">
@@ -63,6 +67,12 @@
   "UNREGISTERED::James Clark//Characteristic::page-number-restart?" #f)
 (declare-characteristic min-row-height
   "UNREGISTERED::Dazzle//Characteristic::min-row-height" 0pt)
+(declare-characteristic break-after-chars
+  "UNREGISTERED::Dazzle//Characteristic::break-after-chars" "")
+(declare-characteristic break-before-chars
+  "UNREGISTERED::Dazzle//Characteristic::break-before-chars" "")
+(declare-characteristic word-wrap-char
+  "UNREGISTERED::Dazzle//Characteristic::word-wrap-char" #f)
 
 (define if-front-page
   (external-procedure "UNREGISTERED::James Clark//Procedure::if-front-page"))
@@ -76,6 +86,10 @@
 &text-en;
 &text-de;
 &labels;
+&numbers;
+&structure;
+&references;
+&filing;
 &pages;
 &titlepage;
 &book;
