@@ -211,10 +211,18 @@ export SP_LINE_TERM=lf
 train() { # the three runs with the engine $1
   ( cd "$TRAIN" && DAZZLE="$1" DAZZLE_REPO="$W/none" SCALY_HOME="$TRAIN" ./mkp ) > "$W/mkp.log" 2>&1 \
     || { tail -20 "$W/mkp.log"; return 1; }
-  # html.sh runs the listings of the book with the tool, for their Run
-  # buttons, and stops without one: the tool is the one that builds here
-  ( cd "$TRAIN/docs" && DAZZLE="$1" SCALY="$SCALY" ./html.sh && DAZZLE="$1" ./pdf.sh ) > "$W/docs.log" 2>&1 \
-    || { tail -20 "$W/docs.log"; return 1; }
+  # The language book of the material, its pages and its PDF: books.sh lang
+  # since 2026-12-25, when that book moved to the stylesheets for DocBook it
+  # copies from dazy; html.sh and pdf.sh in a state before. Either runs the
+  # listings of the book with the tool, for their Run buttons, and stops
+  # without one: the tool is the one that builds here
+  if [ -f "$TRAIN/docs/html.sh" ]; then
+    ( cd "$TRAIN/docs" && DAZZLE="$1" SCALY="$SCALY" ./html.sh && DAZZLE="$1" ./pdf.sh ) > "$W/docs.log" 2>&1 \
+      || { tail -20 "$W/docs.log"; return 1; }
+  else
+    ( cd "$TRAIN/docs" && DAZZLE="$1" SCALY="$SCALY" ./books.sh lang ) > "$W/docs.log" 2>&1 \
+      || { tail -20 "$W/docs.log"; return 1; }
+  fi
 }
 # onsgmls: the documents the runs above read, each to its ESIS (kept, for the
 # check in step 5). The specification is the large one -- a DocBook book with
