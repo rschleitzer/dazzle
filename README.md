@@ -116,7 +116,10 @@ table stays with the first row of its body. What stays with the next
 stays with as much of it as a page begins with: with the first lines of a
 paragraph that `orphan-count:` keeps together, and with the first part of
 a row that is set in parts -- at least one of its lines stands under it,
-or it goes on to the next page with that part.
+or it goes on to the next page with that part. And the block that brought
+along what stays with it is not at the head of its page: the space before
+it is the space the two have between them in the middle of a page (a
+conditional space is dropped only before what stands first).
 
 ```scheme
 (element title   (make paragraph keep-with-next?: #t (process-children)))
@@ -190,7 +193,13 @@ is whole, the point of `\.dazy` and the hyphen of `->` are no places. As
 many letters or digits of the word stand before a place as
 `hyphenation-remain-char-count:` says and behind it as
 `hyphenation-push-char-count:` (2 each: `e.g.` stays whole), and a place is
-not between two digits (`0.2.38`, `12:30`). Such a place is to the line
+not between two digits (`0.2.38`, `12:30`). A place with fewer letters on
+a side than that is one of last resort: no line ends there while the name
+has room in the next line -- a short name goes there whole --, but a line
+that would otherwise end in the word by force does, where that saves the
+parting (a column too narrow for `'top-to-bottom`). And in such a text the
+hyphen between two letters, behind which a line may end in any other text,
+is a place only as one of the characters named, under these conditions. Such a place is to the line
 what the hyphen between the letters of a compound word is, a blank that
 takes no room: the line
 ends at the last place it holds, also where a blank stands earlier in it,

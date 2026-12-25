@@ -137,6 +137,13 @@
 # at which everything stays, in a set under a title and on the last page
 # of a sequence in two columns.
 #
+# room: the room before a block where what stays with it goes along to
+# the next page -- a heading that stays with its paragraph, a paragraph
+# that stays with the listing behind it, a heading before a table or a
+# group: the block that brought something along is not at the head of
+# the page, and the conditional space before it is kept as in the middle
+# of one.
+#
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
 # dazzle-net) -- each set with -t canvas and no font files, its page
@@ -269,6 +276,7 @@ run_case hyphens "" patterns
 run_case wraps
 run_case names
 run_case balance
+run_case room
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one

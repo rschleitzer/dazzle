@@ -703,7 +703,7 @@ if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the ele
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
 if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
 if (wrap_glyphs < 12 || wrap_indents < 12) { console.log(`dazzle-origins: FAIL ${wrap_glyphs} lines of a listing with the stylesheet's character at their end, ${wrap_indents} indented behind a line that was broken`); process.exit(1); }
-if (word_glyphs < 16 || name_places < 30 || before_places < 3) { console.log(`dazzle-origins: FAIL ${word_glyphs} lines that end in a word with the stylesheet's character behind it, ${name_places} lines that end behind a character a name may be broken behind, ${before_places} before one`); process.exit(1); }
+if (word_glyphs < 19 || name_places < 30 || before_places < 3) { console.log(`dazzle-origins: FAIL ${word_glyphs} lines that end in a word with the stylesheet's character behind it, ${name_places} lines that end behind a character a name may be broken behind, ${before_places} before one`); process.exit(1); }
 if (no_room !== 1) { console.log(`dazzle-origins: FAIL ${no_room} paragraphs without content say that their line has no room on their page`); process.exit(1); }
 if (ends_marked === 0) { console.log('dazzle-origins: FAIL nothing is marked at the end of a page sequence'); process.exit(1); }
 if (said_empty === 0 || like_seen === 0) { console.log(`dazzle-origins: FAIL ${said_empty} marks of paragraphs that set nothing say how they would set their text, ${like_seen} of them beside a line of a paragraph like them`); process.exit(1); }
