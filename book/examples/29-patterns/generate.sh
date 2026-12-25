@@ -17,11 +17,9 @@ if [ -n "$problems" ]; then
     exit 1
 fi
 
-# 3. The generator. A message of any kind means that its files are
-#    not to be trusted.
-messages=$(dazzle -t sgml -d generate.dsl xml.dcl "$model" 2>&1)
-if [ -n "$messages" ]; then
-    echo "$messages" >&2
+# 3. The generator. After an error of any kind its files are not to
+#    be trusted, and they go.
+if ! dazzle -t sgml -d generate.dsl xml.dcl "$model"; then
     rm -rf generated
     exit 1
 fi

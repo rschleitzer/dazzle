@@ -27,6 +27,11 @@
 ;; of: every line has its number.
 (define %linenumber-mod% 1)
 
+;; A name of DSSSL may hold a plus sign, and one of them is longer than a
+;; column of the tables at the back: declare-char-characteristic+property.
+;; A line may end behind the plus as behind a hyphen.
+(define %name-wrap-after% "-_/:+")
+
 </style-specification-body>
 </style-specification>
 <external-specification id="dazy" document="dazy.dsl">
