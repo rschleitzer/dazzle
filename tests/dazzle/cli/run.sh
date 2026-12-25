@@ -441,4 +441,24 @@ if ! cmp -s "$WM/big.txt" "$WM/big.want"; then
 fi
 rm -rf "$WM"
 
+# The output options of the transformation backend. `-t sgml` writes a tag
+# over several lines and a record end right behind a start tag or before an
+# end tag as &#13; (an SGML parser would drop it); `-t sgml-raw`, the
+# reference's, closes a tag where it ends and parts attributes by a blank;
+# `-t sgml-html`, which the reference lacks, is raw with such a record end
+# written as the line end it is -- for output read as HTML, which keeps it.
+# The first two goldens are what the engine wrote before there was the third
+# option: no stylesheet written for them writes another byte.
+for option in sgml sgml-raw sgml-html; do
+  gotH="$(SCALY_HOME="$ROOT" "$OUT" -t "$option" -d "$HERE/htmlre.dsl" "$HERE/suite.sgml")"
+  rcH=$?
+  wantH="$(cat "$HERE/htmlre.$option.expected")"
+  if [ "$rcH" -ne 0 ] || [ "$gotH" != "$wantH" ]; then
+    echo "dazzle-cli: FAIL output option -t $option (rc=$rcH)"
+    echo "  want: $(printf '%s' "$wantH" | cat -v)"
+    echo "  got:  $(printf '%s' "$gotH" | cat -v)"
+    exit 1
+  fi
+done
+
 echo "dazzle-cli: PASS"

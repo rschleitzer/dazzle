@@ -30,6 +30,17 @@ virtual dispatch.
 SGML/XML transformation, RTF, TeX, MIF and HTML, as in the original, and the
 flow object tree (`-t fot`).
 
+The transformation has one output option the original does not have, for
+what is read as HTML: `-t sgml-html`. Like the original's `-t sgml-raw` it
+closes a tag where it ends and parts attributes by a blank; and a line end
+that stands right behind a start tag or right before an end tag is written
+as the line end it is. `-t sgml` and `-t sgml-raw` write `&#13;` there,
+because an SGML parser drops a record end in those two places -- HTML does
+not, and a page would have a carriage return in its text, at the head of
+every paragraph a document begins on a line of its own. Nothing else
+differs, and what `-t sgml` and `-t sgml-raw` write is what it was:
+stylesheets written for them write the same bytes.
+
 One backend the original does not have, in the Scaly engine only: PDF
 (`-t pdf`). It sets the pages itself and writes them with the
 [pdf](https://github.com/rschleitzer/pdf) package. It is rudimentary: simple
