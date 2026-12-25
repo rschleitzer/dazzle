@@ -328,7 +328,7 @@ main() {
     say "the SGML declaration for XML lies at $prefix/xml.dcl -- name it before an XML document:"
     printf '\n    dazzle -t pdf -o out.pdf -d style.dsl %s document.xml\n\n' "$prefix/xml.dcl"
   fi
-  say "to see that the engine is found: dazzle --help  (dazzle -v says its version and then reads a document)"
+  say "to see that the engine is found: dazzle --help  (dazzle -v says its version)"
   if [ "$usual" = 1 ]; then
     say "to remove it all again: sh install.sh --uninstall  (or the line above with \`| sh -s -- --uninstall\`)"
   else

@@ -29,8 +29,14 @@ CONFIGS = [("default", ""), ("enc-utf8", "SP_ENCODING=UTF-8"), ("enc-8859-1", "S
            ("enc-xml-fixed", "SP_CHARSET_FIXED=YES SP_ENCODING=XML"),
            ("enc-unknown", "SP_ENCODING=NO-SUCH-CS"), ("enc-ucs2", "SP_ENCODING=UCS-2"),
            ("bctf-utf8", "SP_BCTF=UTF-8")]
+# (No cell for an encoding -b does not know: the reference reports it and
+# goes on with codingSystem(), and the matrix had a column that pinned the
+# fallback; since 2026-12-25 dazzle reports it the same way and ENDS with 1,
+# nothing written -- held by tests/dazzle/cli/run.sh. The 36 cells of that
+# column went with the behaviour they described; every other cell is the
+# reference's as it was minted.)
 BEES = [("none", ""), ("b-utf8", "-bUTF-8"), ("b-8859-1", "-bISO-8859-1"), ("b-unicode", "-bUNICODE"),
-        ("b-eucjp", "-bEUC-JP"), ("b-unknown", "-bNO-SUCH-CS")]
+        ("b-eucjp", "-bEUC-JP")]
 
 
 def cells():
@@ -40,8 +46,15 @@ def cells():
         for bname, barg in BEES:
             for t in ("fot", "sgml", "xml", "html"):
                 b = [barg] if barg else []
+                # -o for the backends that write a file of their own. The
+                # transformation backend is asked WITHOUT it: the reference
+                # ignores -o there and writes to the standard output, which
+                # is what these cells were minted from; dazzle honours it
+                # since 2026-12-25 (tests/dazzle/cli/run.sh), so a cell with
+                # -o would compare a file with the reference's stream.
+                o = [] if t in ("sgml", "xml") else ["-o", "out." + t]
                 out.append(("%s %s %s" % (cname, bname, t), cenv,
-                            ["-t", t, "-d", "enc.dsl"] + b + ["-o", "out." + t, "d.sgml"]))
+                            ["-t", t, "-d", "enc.dsl"] + b + o + ["d.sgml"]))
     for t in ("rtf", "tex", "mif"):
         out.append(("control none " + t, "", ["-t", t, "-d", "enc.dsl", "-o", "out." + t, "d.sgml"]))
         out.append(("control b-unicode " + t, "",

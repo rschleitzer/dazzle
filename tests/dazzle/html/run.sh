@@ -30,6 +30,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 . tests/toolchain.sh "${1:-}" || exit 2
+# shellcheck disable=SC1091
+. tests/dazzle/status.sh
 set -u
 
 OUT="$(mktemp -d)/dazzle"
@@ -49,7 +51,7 @@ run_case() { # name [document]
   ( cd "$d" && SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
       "$OUT" -t html -o out.html -d "$name.dsl" "$doc" 2> stderr.raw )
   local rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne "$(want_rc "$d/stderr.raw")" ]; then
     echo "dazzle-html: FAIL $name (rc=$rc)"; cat "$d/stderr.raw"; exit 1
   fi
   sed 's/^[^:]*:/PROG:/' "$d/stderr.raw" > "$d/stderr.log"

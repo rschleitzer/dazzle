@@ -278,7 +278,7 @@ function Install-Dazzle {
             Write-Host "    dazzle -t pdf -o out.pdf -d style.dsl `"$dcl`" document.xml"
             Write-Host ""
         }
-        Say "to see that the engine is found: dazzle --help  (dazzle -v says its version and then reads a document)"
+        Say "to see that the engine is found: dazzle --help  (dazzle -v says its version)"
         if ($Prefix -eq $usual) { Say "to remove it all again: `$env:DAZZLE_UNINSTALL = '1' and this script once more (as a file: install.ps1 -Uninstall)" }
         else { Say "to remove it all again: `$env:DAZZLE_UNINSTALL = '1' and `$env:DAZZLE_PREFIX = '$Prefix' and this script once more (as a file: install.ps1 -Prefix '$Prefix' -Uninstall)" }
         return $true

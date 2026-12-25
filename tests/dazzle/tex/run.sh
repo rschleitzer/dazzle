@@ -35,6 +35,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 . tests/toolchain.sh "${1:-}" || exit 2
+# shellcheck disable=SC1091
+. tests/dazzle/status.sh
 set -u
 
 OUT="$(mktemp -d)/dazzle"
@@ -48,10 +50,11 @@ fi
 cp "$FOT"/*.sgml "$FOT"/*.dsl "$FOT"/*.scm "$WORK/"
 
 run_case() { # name expected [expected_err] [document] [expected_rc]
-  local name="$1" expected="$2" experr="${3:-}" doc="${4:-doc.sgml}" exprc="${5:-0}"
+  local name="$1" expected="$2" experr="${3:-}" doc="${4:-doc.sgml}" exprc="${5:-}"
   ( cd "$WORK" && SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
       "$OUT" -t tex -o "$name.out.tex" -d "$name.dsl" "$doc" 2> "$name.err" )
   local rc=$?
+  [ -n "$exprc" ] || exprc="$(want_rc "$WORK/$name.err")"
   if [ "$rc" -ne "$exprc" ]; then
     echo "dazzle-tex: FAIL $name (rc=$rc, expected $exprc)"; cat "$WORK/$name.err"; exit 1
   fi

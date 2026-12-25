@@ -181,6 +181,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 . tests/toolchain.sh "${1:-}" || exit 2
+# shellcheck disable=SC1091
+. tests/dazzle/status.sh
 set -u
 
 OUT="$(mktemp -d)/dazzle"
@@ -212,7 +214,7 @@ run_fot_case() { # name document expected_err [extra-flag] [stylesheet-base]
 
 compare() { # name expected_err rc
   local name="$1" experr="$2" rc="$3"
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne "$(want_rc "$WORK/$name.err")" ]; then
     echo "dazzle-engine: FAIL $name (rc=$rc)"; cat "$WORK/$name.err"; exit 1
   fi
   if ! diff -q "$HERE/$name.expected" "$WORK/$name.out" > /dev/null; then

@@ -155,6 +155,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 . tests/toolchain.sh "${1:-}" || exit 2
+# shellcheck disable=SC1091
+. tests/dazzle/status.sh
 set -u
 
 OUT="$(mktemp -d)/dazzle"
@@ -174,7 +176,7 @@ run_case() { # name document [expected_err] [extra-flag]
   ( cd "$WORK" && SCALY_HOME="$ROOT" \
       "$OUT" $flag -t sgml -d "$name.dsl" "$doc" > "$name.out" 2> "$name.err" )
   local rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne "$(want_rc "$WORK/$name.err")" ]; then
     echo "dazzle-prims: FAIL $name (rc=$rc)"; cat "$WORK/$name.err"; exit 1
   fi
   if ! diff -q "$HERE/$name.expected" "$WORK/$name.out" > /dev/null; then
@@ -215,7 +217,7 @@ run_fot_case() { # name document expected_err
   ( cd "$WORK" && SCALY_HOME="$ROOT" \
       "$OUT" -t fot -o "$name.out" -d "$name.dsl" "$doc" 2> "$name.err" )
   local rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne "$(want_rc "$WORK/$name.err")" ]; then
     echo "dazzle-prims: FAIL $name (rc=$rc)"; cat "$WORK/$name.err"; exit 1
   fi
   sed 's/^[^:]*:/PROG:/' "$WORK/$name.err" > "$WORK/$name.err.norm"

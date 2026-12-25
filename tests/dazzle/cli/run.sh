@@ -63,13 +63,15 @@ fi
 
 # ...the same stylesheet MINUS the ArcBase PI: declaring the DSSSL notation does
 # NOT declare the architecture as a base architecture, so the spec reader reports
-# specNotArc and processes the document with NO construction rules (default
-# processing -> the document's own character data). Both reference binaries agree,
-# and the too-lenient notation-only gate this pins used to load the rules.
+# specNotArc -- the message both reference binaries give, and the too-lenient
+# notation-only gate this pins used to load the rules. ★What follows the
+# message is the program's own since 2026-12-25: a file that holds no DSSSL
+# specification is not processed with no rules (the reference: the
+# document's text, `abc`, status 0); the run ends with 1 and writes nothing.
 got3b="$(SCALY_HOME="$ROOT" "$OUT" -t sgml -d "$HERE/notarc.dsl" "$HERE/suite.sgml" 2>"$OUT.arcerr")"
 rc3b=$?
 err3b="$(sed "s|^$OUT|PROG|" "$OUT.arcerr")"
-if [ "$rc3b" -ne 0 ] || [ "$got3b" != "abc" ] \
+if [ "$rc3b" -ne 1 ] || [ -n "$got3b" ] \
    || [ "$err3b" != 'PROG:E: specification document does not have the DSSSL architecture as a base architecture' ]; then
   echo "dazzle-cli: FAIL notarc-spec (rc=$rc3b, err: $err3b)"
   echo "  got:  $(printf '%s' "$got3b" | cat -v)"
@@ -126,11 +128,13 @@ if [ "$rc7" -ne 0 ] || [ "$got7" != "$want7" ]; then
 fi
 
 # entity FO whose output file cannot be created: reference reports
-# cannotOpenOutputError on stderr, the content falls through to stdout,
-# rc stays 0 (the module sweep ran against un-created output dirs).
+# cannotOpenOutputError on stderr, the content falls through to stdout
+# (the module sweep ran against un-created output dirs). ★The status is 1
+# since 2026-12-25 -- a file that was asked for and not written is an error
+# of the run; the reference's stays 0.
 got8="$(SCALY_HOME="$ROOT" "$OUT" -t sgml -d "$HERE/entityfall.dsl" "$HERE/axis.sgml" 2>"$OUT.eferr")"
 rc8=$?
-if [ "$rc8" -ne 0 ] || [ "$got8" != "FALLBACK" ] \
+if [ "$rc8" -ne 1 ] || [ "$got8" != "FALLBACK" ] \
    || ! grep -qF ':E: cannot open output file "no_such_dir/out.txt" (No such file or directory)' "$OUT.eferr"; then
   echo "dazzle-cli: FAIL entity-open-fallback (rc=$rc8)"
   echo "  got:  $(printf '%s' "$got8" | cat -v)"
@@ -171,13 +175,15 @@ fi
 # and -G disables tail-call replacement + prints the `called from here`
 # backtrace. Golden (trace.expected, argv0 normalized to PROG) validated
 # byte-identical against the reference openjade 1.3.2 incl. stdout `abc`.
+# ★The status is 1 since 2026-12-25: the stylesheet reported an error (the
+# reference: 0, its status speaks of the document alone).
 # run from $HERE with RELATIVE paths — the displayed entity file name is the
 # sysid resolved against the .dsl's directory as given (`trace.scm`).
 got11="$(cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -G -t sgml -d trace.dsl suite.sgml 2>"$OUT.trerr")"
 rc11=$?
 err11="$(sed "s|^$OUT|PROG|" "$OUT.trerr")"
 want11="$(cat "$HERE/trace.expected")"
-if [ "$rc11" -ne 0 ] || [ "$got11" != "abc" ] || [ "$err11" != "$want11" ]; then
+if [ "$rc11" -ne 1 ] || [ "$got11" != "abc" ] || [ "$err11" != "$want11" ]; then
   echo "dazzle-cli: FAIL trace (rc=$rc11)"
   echo "  out:  $(printf '%s' "$got11" | cat -v)"
   echo "  want: $(printf '%s' "$want11" | cat -v)"
@@ -280,6 +286,11 @@ check_err "getopt missing option arg" "$rc14" 1 "$OUT.merr" \
   'PROG:E: invalid option "t"' \
   'PROG:I: Try the "--help" option for more information.'
 
+# The help is the reference's line for line, but: the seven options of the
+# engine say what they do (the reference: "Undocumented option (check the
+# application's manual)."), the three long options that are dazzle's own
+# follow them, and -f says "Write", which is what it does (the reference
+# says "Append" and truncates the file all the same).
 got14="$("$OUT" --help </dev/null | sed "s|$OUT|PROG|")"
 rc14=$?
 want14="$(cat "$HERE/getopt-help.expected")"
@@ -303,8 +314,12 @@ if [ "$rc14" -ne 0 ] || [ "$got14" != "$base14" ] || [ "$err14" != "$wanterr14" 
 fi
 
 # file-creating shapes run in a scratch workdir: default type is fot with
-# <docbase>.fot naming; an unknown -t reports and falls back to the default;
-# an empty -o reports and the default name applies.
+# <docbase>.fot naming. ★An unknown -t and an empty -o are reported as the
+# reference reports them, and then the run ENDS with 1 and writes nothing
+# (since 2026-12-25; the reference goes on with the default type and the
+# default name, status 0). So do an empty type name, which the reference
+# takes for the first of its table, and an option behind a type's name that
+# the backend does not know (`-t sgml-htm` was `-t sgml`).
 W14="$(mktemp -d)"
 cp "$HERE/map.dsl" "$HERE/doc.sgml" "$W14/"
 ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -d map.dsl doc.sgml >/dev/null 2>defterr </dev/null; echo $? > rc )
@@ -315,7 +330,7 @@ fi
 rm -f "$W14/doc.fot"
 ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t bogus -d map.dsl doc.sgml >/dev/null 2>bogerr </dev/null; echo $? > rc )
 err14="$(sed "s|^$OUT|PROG|" "$W14/bogerr" | head -1)"
-if [ "$(cat "$W14/rc")" -ne 0 ] || [ ! -s "$W14/doc.fot" ] \
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -e "$W14/doc.fot" ] \
    || [ "$err14" != 'PROG:E: unknown output type "bogus"' ]; then
   echo "dazzle-cli: FAIL getopt unknown type (err: $err14)"
   exit 1
@@ -323,15 +338,198 @@ fi
 rm -f "$W14/doc.fot"
 ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t fot -d map.dsl -o '' doc.sgml >/dev/null 2>emperr </dev/null; echo $? > rc )
 err14="$(sed "s|^$OUT|PROG|" "$W14/emperr" | head -1)"
-if [ "$(cat "$W14/rc")" -ne 0 ] || [ ! -s "$W14/doc.fot" ] \
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -e "$W14/doc.fot" ] \
    || [ "$err14" != 'PROG:E: empty output filename' ]; then
   echo "dazzle-cli: FAIL getopt empty -o (err: $err14)"
+  exit 1
+fi
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t '' -d map.dsl doc.sgml >emptout 2>empterr </dev/null; echo $? > rc )
+err14="$(sed "s|^$OUT|PROG|" "$W14/empterr")"
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -e "$W14/doc.fot" ] || [ -s "$W14/emptout" ] \
+   || [ "$err14" != 'PROG:E: unknown output type ""' ]; then
+  echo "dazzle-cli: FAIL empty output type (err: $err14)"
+  exit 1
+fi
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml-htm -d map.dsl doc.sgml >optout 2>opterr </dev/null; echo $? > rc )
+err14="$(sed "s|^$OUT|PROG|" "$W14/opterr")"
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/optout" ] \
+   || [ "$err14" != 'PROG:E: unknown option "htm" of output type "sgml"' ]; then
+  echo "dazzle-cli: FAIL unknown output option (err: $err14)"
+  exit 1
+fi
+# ... and the options behind a name are those of the name given last
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml-raw -t fot -d map.dsl doc.sgml >/dev/null 2>lasterr </dev/null; echo $? > rc )
+if [ "$(cat "$W14/rc")" -ne 0 ] || [ ! -s "$W14/doc.fot" ] || [ -s "$W14/lasterr" ]; then
+  echo "dazzle-cli: FAIL -t given twice (err: $(cat "$W14/lasterr"))"
+  exit 1
+fi
+rm -f "$W14/doc.fot"
+
+# What a command line's status says, since 2026-12-25 (each case below is 0
+# or silent or both in the reference, which is why none of them has a golden
+# minted from it):
+#   -o names the file of -t sgml and -t xml too (the reference ignores it
+#   and writes to the standard output)
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml -o out.sgml -d map.dsl doc.sgml >oout 2>oerr </dev/null; echo $? > rc )
+if [ "$(cat "$W14/rc")" -ne 0 ] || [ -s "$W14/oout" ] || [ -s "$W14/oerr" ] || [ "$(cat "$W14/out.sgml")" != "$base14" ]; then
+  echo "dazzle-cli: FAIL -o with -t sgml"; ls "$W14"; cat "$W14/oerr"
+  exit 1
+fi
+#   an output file that cannot be created: said, 1, nothing processed
+for t in fot sgml pdf; do
+  ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t "$t" -o nodir/out -d map.dsl doc.sgml >nout 2>nerr </dev/null; echo $? > rc )
+  err14="$(sed "s|^$OUT|PROG|" "$W14/nerr")"
+  if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/nout" ] \
+     || [ "$err14" != 'PROG:E: cannot open output file "nodir/out" (No such file or directory)' ]; then
+    echo "dazzle-cli: FAIL output file that cannot be created, -t $t (err: $err14)"
+    exit 1
+  fi
+done
+#   a stylesheet that is not there, or is a directory: said, 1, nothing read
+#   or written (the reference says "cannot open" and writes the document's
+#   text; this program read a missing file as an empty one and said nothing)
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml -d nosuch.dsl doc.sgml >mout 2>merr </dev/null; echo $? > rc )
+err14="$(sed "s|^$OUT|PROG|" "$W14/merr")"
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/mout" ] \
+   || [ "$err14" != 'PROG:E: cannot open "nosuch.dsl" (No such file or directory)' ]; then
+  echo "dazzle-cli: FAIL stylesheet that is not there (err: $err14)"
+  exit 1
+fi
+mkdir "$W14/adir"
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -d adir doc.sgml >dout 2>derr </dev/null; echo $? > rc )
+err14="$(sed "s|^$OUT|PROG|" "$W14/derr")"
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -e "$W14/doc.fot" ] \
+   || [ "$err14" != 'PROG:E: error reading "adir" (Is a directory)' ]; then
+  echo "dazzle-cli: FAIL stylesheet that is a directory (err: $err14)"
+  exit 1
+fi
+#   ... and a document that is a directory is said as one (what read(2) hands
+#   back for a directory, where it hands back anything, was parsed)
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml -d map.dsl adir >ddout 2>dderr </dev/null; echo $? > rc )
+err14="$(sed "s|^$OUT|PROG|" "$W14/dderr")"
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ "$err14" != 'PROG:E: cannot open "adir" (Is a directory)' ]; then
+  echo "dazzle-cli: FAIL document that is a directory (err: $err14)"
+  exit 1
+fi
+#   no -d: said before anything is read, 1 (the reference parses the
+#   document first and ends with the status of that)
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" doc.sgml >sout 2>serr </dev/null; echo $? > rc )
+err14="$(sed "s|^$OUT|PROG|" "$W14/serr")"
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -e "$W14/doc.fot" ] \
+   || [ "$err14" != 'PROG:E: no DSSSL specification: use -d to specify' ]; then
+  echo "dazzle-cli: FAIL no specification (err: $err14)"
+  exit 1
+fi
+#   an unknown encoding, an unknown kind of warning, an error limit that is
+#   no number: said as the reference says them, 1, nothing written
+for bad in "-b nosuch|unknown encoding \"nosuch\"" "-w nosuch|unknown warning type \"nosuch\"" "-E many|invalid error limit"; do
+  # shellcheck disable=SC2086
+  ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" ${bad%%|*} -t sgml -d map.dsl doc.sgml >bout 2>berr </dev/null; echo $? > rc )
+  err14="$(sed "s|^$OUT|PROG|" "$W14/berr")"
+  if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/bout" ] || [ "$err14" != "PROG:E: ${bad##*|}" ]; then
+    echo "dazzle-cli: FAIL option argument not understood (${bad%%|*}; err: $err14)"
+    exit 1
+  fi
+done
+#   a catalog named with -c that is not there, or is a directory: said once,
+#   1, nothing written (the reference says it for every parse that looks the
+#   catalog up, goes on without it and ends with 1)
+for bad in "nosuch.cat|cannot open \"nosuch.cat\" (No such file or directory)" "adir|cannot open \"adir\" (Is a directory)"; do
+  ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -c "${bad%%|*}" -t sgml -d map.dsl doc.sgml >cout 2>cerr </dev/null; echo $? > rc )
+  err14="$(sed "s|^$OUT|PROG|" "$W14/cerr")"
+  if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/cout" ] || [ "$err14" != "PROG:E: ${bad##*|}" ]; then
+    echo "dazzle-cli: FAIL catalog that cannot be read (${bad%%|*}; err: $err14)"
+    exit 1
+  fi
+done
+#   an option of the pages given to a backend that has no pages: said, 1,
+#   nothing written (it was taken and nothing came of it)
+for bad in "-t sgml --origins|option \"origins\" is only for output type \"canvas\"" \
+           "-t pdf --apart|option \"apart\" is only for output type \"canvas\"" \
+           "-t fot --locations=l.json|option \"locations\" is only for the output types \"pdf\" and \"canvas\""; do
+  rm -f "$W14/doc.fot" "$W14/doc.pdf" "$W14/l.json"
+  # shellcheck disable=SC2086
+  ( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" ${bad%%|*} -d map.dsl doc.sgml >pout 2>perr </dev/null; echo $? > rc )
+  err14="$(sed "s|^$OUT|PROG|" "$W14/perr")"
+  if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/pout" ] || [ -e "$W14/doc.fot" ] || [ -e "$W14/doc.pdf" ] || [ -e "$W14/l.json" ] \
+     || [ "$err14" != "PROG:E: ${bad##*|}" ]; then
+    echo "dazzle-cli: FAIL page option with another backend (${bad%%|*}; err: $err14)"
+    exit 1
+  fi
+done
+#   a definition of -V that is no expression: said, 1, nothing written (the
+#   run went on without the definition)
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -V "(define x" -t sgml -d map.dsl doc.sgml >vout 2>verr </dev/null; echo $? > rc )
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/vout" ] || ! grep -q ':E: ' "$W14/verr"; then
+  echo "dazzle-cli: FAIL -V that is no definition (rc=$(cat "$W14/rc"); err: $(head -2 "$W14/verr"))"
+  exit 1
+fi
+#   a catalog's DOCTYPE entry gives its file to a document type declared by
+#   its name alone -- in an XML document too, whose names keep their case (the
+#   entry was looked up by the SGML declaration's own flag, which a
+#   declaration read from a file never set, and matched no name written small)
+printf '<!ELEMENT doc (p)>\n<!ELEMENT p (#PCDATA)>\n' > "$W14/byname.dtd"
+printf 'DOCTYPE doc "byname.dtd"\n' > "$W14/byname.cat"
+printf '<?xml version="1.0"?>\n<!DOCTYPE doc SYSTEM>\n<doc><p>found</p></doc>\n' > "$W14/byname.xml"
+printf '(element doc (process-children))\n(element p (process-children))\n' > "$W14/byname.dsl"
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml -c byname.cat -d byname.dsl "$ROOT/upstream/pubtext/xml.dcl" byname.xml >nout 2>nerr </dev/null; echo $? > rc )
+if [ "$(cat "$W14/rc")" -ne 0 ] || [ -s "$W14/nerr" ] || [ "$(cat "$W14/nout")" != "found" ]; then
+  echo "dazzle-cli: FAIL a catalog's DOCTYPE entry in XML (rc=$(cat "$W14/rc"); err: $(head -2 "$W14/nerr"))"
+  exit 1
+fi
+#   -v and no document named: the version, 0, and the standard input is not
+#   read (the reference goes on to read a document from it)
+got14="$(cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -v 2>&1 < doc.sgml | sed "s|^$OUT|PROG|" | wc -l | tr -d ' ')"
+( cd "$W14" && SCALY_HOME="$ROOT" "$OUT" --version >/dev/null 2>&1 < /dev/null; echo $? > rc )
+if [ "$(cat "$W14/rc")" -ne 0 ] || [ "$got14" != 1 ]; then
+  echo "dazzle-cli: FAIL -v alone (rc=$(cat "$W14/rc"), $got14 lines)"
+  exit 1
+fi
+#   -f takes what is said of the STYLESHEET too, as the reference's does
+#   (this program's took the parser's messages about the document alone)
+( cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -G -f "$W14/messages" -t sgml -d trace.dsl suite.sgml >/dev/null 2>"$W14/ferr"; echo $? > "$W14/rc" )
+if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/ferr" ] || [ "$(sed "s|^$OUT|PROG|" "$W14/messages")" != "$want11" ]; then
+  echo "dazzle-cli: FAIL -f with a stylesheet's messages"; cat "$W14/ferr"
+  exit 1
+fi
+#   -D does not keep the stylesheet from being read (with a search directory
+#   the architecture's meta-DTD, which the engine's catalog names by a
+#   relative name, was not found, and the document was processed without
+#   rules, status 0); and with -R the program's own catalog and DTDs are
+#   read where the stylesheet lies under a directory named with -D
+gotD="$(cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -D "$W14" -t sgml -d public.dsl suite.sgml 2>"$W14/Derr")"; rcD=$?
+gotR="$(cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -R -D . -t sgml -d public.dsl suite.sgml 2>"$W14/Rerr")"; rcR=$?
+if [ "$rcD" -ne 0 ] || [ "$gotD" != "$want4" ] || [ -s "$W14/Derr" ] || [ "$rcR" -ne 0 ] || [ "$gotR" != "$want4" ] || [ -s "$W14/Rerr" ]; then
+  echo "dazzle-cli: FAIL -D / -R with a stylesheet (rc=$rcD/$rcR)"; head -3 "$W14/Derr" "$W14/Rerr"
+  exit 1
+fi
+#   -i reaches a marked section of the STYLESHEET, as in the reference,
+#   whose specification parser has the options of the command line (the
+#   customization layer of two stylesheets in one file, `-i html`)
+cat > "$W14/layer.dsl" <<'LAYER'
+<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN" [
+<!ENTITY % fancy "IGNORE">
+<![%fancy;[
+<!ENTITY word "fancy">
+]]>
+<!ENTITY word "plain">
+]>
+<style-sheet><style-specification><style-specification-body>
+(root (literal "&word;"))
+</style-specification-body></style-specification></style-sheet>
+LAYER
+gotI0="$(cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -t sgml -d layer.dsl doc.sgml 2>/dev/null)"
+gotI1="$(cd "$W14" && SCALY_HOME="$ROOT" "$OUT" -i fancy -t sgml -d layer.dsl doc.sgml 2>/dev/null)"
+if [ "$gotI0" != "plain" ] || [ "$gotI1" != "fancy" ]; then
+  echo "dazzle-cli: FAIL -i and a stylesheet's marked section (without: $gotI0, with: $gotI1)"
   exit 1
 fi
 rm -rf "$W14"
 
 # -d SYSID#ID: selects the style-specification with that (upcased) ID; a
-# missing ID reports noStyleSpec and processes with no rules (rc 0).
+# missing ID reports noStyleSpec, as the reference does -- and, since
+# 2026-12-25, ends the run with 1 and nothing written (the reference
+# processes with no rules, status 0).
 got14="$(cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -t sgml -d wrapped.dsl#main suite.sgml 2>/dev/null)"
 rc14=$?
 if [ "$rc14" -ne 0 ] || [ "$got14" != "$want3" ]; then
@@ -341,7 +539,7 @@ fi
 got14="$(cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -t sgml -d wrapped.dsl#nosuch suite.sgml 2>"$OUT.iderr")"
 rc14=$?
 err14="$(sed "s|^$OUT|PROG|" "$OUT.iderr")"
-if [ "$rc14" -ne 0 ] || [ "$got14" != "abc" ] \
+if [ "$rc14" -ne 1 ] || [ -n "$got14" ] \
    || [ "$err14" != 'PROG:E: no style-specification or external-specification with ID "NOSUCH"' ]; then
   echo "dazzle-cli: FAIL getopt -d#ID notfound (rc=$rc14, err: $err14)"
   exit 1
@@ -390,8 +588,9 @@ fi
 # in the entity beside it, the catalog list is separated by `;` and its
 # entries by backslashes, the document lies under a backslash path -- the way
 # a Windows batch file calls the program. Read as POSIX names the same call
-# does not find the stylesheet's entity and answers with the document's text
-# alone, at rc 0; that is the negative control.
+# does not find the stylesheet (since 2026-12-25 it says so and writes
+# nothing; before, the document's text alone, at rc 0); that is the negative
+# control.
 WM="$(mktemp -d)"
 mkdir -p "$WM/XMLModel/generator" "$WM/XMLModel/dsssl" "$WM/sub" "$WM/home"
 cp "$HERE/msdos/gen/map.dsl" "$HERE/msdos/gen/rules.scm" "$WM/XMLModel/generator/"

@@ -581,9 +581,9 @@ that fails leaves what was installed before as it was.
 | take it all away again | `--uninstall` | `$env:DAZZLE_UNINSTALL = '1'`, `-Uninstall` |
 | say the options, and do nothing | `--help` | `$env:DAZZLE_HELP = '1'`, `-Help` |
 
-`dazzle --help` in a new terminal says whether the engine is found.
-(`dazzle -v` says its version and then goes on to read a document from its
-standard input: `dazzle -v < /dev/null`, on Windows `dazzle -v < NUL`.)
+`dazzle --help` in a new terminal says whether the engine is found, and
+`dazzle -v` which one: its version, and nothing more where no document is
+named.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh -s -- --uninstall
@@ -618,9 +618,9 @@ A release holds more than the programs, each with its checksum, and
 `SHA256SUMS` over all of it:
 
 - `dsssl-<version>-<target>.vsix` -- the extension for Visual Studio Code
-  with the language server and the engine of one system in it:
-  `code --install-extension dsssl-<version>-darwin-arm64.vsix` (see
-  [In an editor](#in-an-editor)).
+  with the language server and the engine of one system in it. The same
+  packages lie at scaly.io under names that stay, and one line fetches and
+  installs one (see [In an editor](#in-an-editor)).
 - `dazzle-<day>-<commit>-web.tar.gz` -- the programs as WebAssembly with the
   modules that keep them in a web page, the same for every system (see
   [In the browser](#in-the-browser)).
@@ -666,7 +666,7 @@ them.
 On macOS and Linux compiling the engine needs a 64 MB stack
 (`ulimit -s 65520` in the shell first); on Windows the compiler brings its own.
 
-A program built this way says the number of its package for its version (`dazzle -v < /dev/null`). The day
+A program built this way says the number of its package for its version (`dazzle -v`). The day
 and the commit are stamped in by `tools/release.sh`, which builds what the
 [releases](https://github.com/rschleitzer/dazzle/releases) hand out; the
 `VERSION` file of a release names the pdf package too, by the git tree of
@@ -763,6 +763,59 @@ backslashes, a drive letter, and `;` between the entries of
 `SGML_CATALOG_FILES` and `SGML_SEARCH_PATH` — on the command line and in the
 environment, as the original built for Windows does; a batch file written
 for `openjade` runs `dazzle` with the same lines.
+
+### The command line
+
+The options are the original's, and `dazzle --help` says them all, the
+engine's own among them (`-d`, `-t`, `-o`, `-V`, `-G`, `-2`, `-s`, and
+`--locations`, `--origins`, `--apart` of the pages). What a document and a
+stylesheet mean is the original's; what a command that is wrong does is
+not. The rule here: a mistake is said on the standard error output, the
+status is then 1, and a command the program could not make sense of reads
+and writes nothing.
+
+- **The status is 1 after any error, with every backend** -- of the
+  document, of the stylesheet, of a file a backend could not write. The
+  output is still written as far as the document could be read and the
+  rules stand, as the original writes it. (The original's status speaks of
+  the document alone: an error in a rule, or an `entity` whose file could
+  not be made, left it at 0.) A warning does not change it.
+- **Refused before anything is read**: a stylesheet that is not there, is a
+  directory or holds no specification (none at all, none with the ID asked
+  for); no `-d`; a name behind `-t` that is the beginning of no backend, an
+  empty one, an option of a backend that it does not have (`-t sgml-htm`);
+  an encoding (`-b`) or a kind of warning (`-w`) the program does not know,
+  an error limit (`-E`) that is no number; a `-V` that is no definition; a
+  catalog named with `-c` that cannot be read; an output file that cannot be
+  created; `--origins` or `--apart` without `-t canvas`, `--locations`
+  without pages. The original reports most of these and goes on -- with no
+  rules, with `-t fot`, without the encoding -- and ends with 0.
+- **`-o` names the file of `-t sgml` and `-t xml` too** (the original does
+  not look at it there); without it they write to the standard output.
+- **`-f` takes every message**, those about the stylesheet with those about
+  the document, and writes the file anew.
+- **`-v` with no document named says the version and ends** with 0; before
+  a document it says the version and the run goes on.
+- **`-i` and `-w` reach the stylesheet**, which is parsed with the options
+  of the command line: a marked section of a stylesheet is turned on by
+  `-i`.
+- **`-D` and `SGML_SEARCH_PATH`** name directories files are looked for in,
+  the stylesheet's own document type still being found; **`-R`** lets
+  nothing be read outside them, but for the catalog and the document types
+  the program carries.
+- **A catalog's `DOCTYPE` entry** gives its file to a document type declared
+  by its name alone, in an XML document too. `DTDDECL` is read and not
+  acted on.
+- `onsgmls` refuses an unknown encoding, kind of warning or error limit the
+  same way, and its `-v` alone ends too. `dssslls` takes `--knowledge`,
+  `--study <file>`, `--help` and nothing for the server; another argument
+  is said and refused.
+
+Kept as the original has them: a backend's name may be shortened to its
+beginning (`-t x`); a document that is not valid is processed and written,
+with the status 1; the stylesheet is named with `-d` (neither the
+processing instruction in a document nor a file named like it is looked
+for).
 
 The C++ reference is built in its own directory: `cd upstream && ./build.sh`.
 
@@ -969,19 +1022,36 @@ reads and writes its standard input and output.
 scaly build packages/dssslls/$(tools/version.sh dssslls)/programs/dssslls.scaly --release -o dssslls
 ```
 
-Neither needs building to be used: a
-[release](https://github.com/rschleitzer/dazzle/releases) has the extension
-as a package for each of the six systems, with that system's `dssslls` and
-`dazzle` in it -- `code --install-extension dsssl-<version>-<target>.vsix`,
-the target being `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
-`win32-x64` or `win32-arm64` -- and the extension starts the programs it
-brought along unless the settings name others, and reads the `xml.dcl` it
-brought before an XML document where the folder has none. (One package for each
-system, not one that fetches its program when it is first used: an
-extension that works without the network and runs nothing it did not come
-with. It is the form the Marketplace hands each machine its own in; the
-extension is not published there.) For another editor the server is in the
-archive of the programs.
+Neither needs building to be used. The extension is a package for each of
+the six systems, with that system's `dssslls` and `dazzle` in it, and it is
+installed from scaly.io, where the packages of the newest release lie under
+names that stay:
+
+```sh
+curl -fLO https://scaly.io/downloads/dsssl-vscode-<target>.vsix && code --install-extension dsssl-vscode-<target>.vsix
+```
+
+```powershell
+iwr https://scaly.io/downloads/dsssl-vscode-<target>.vsix -OutFile dsssl-vscode-<target>.vsix; code --install-extension dsssl-vscode-<target>.vsix
+```
+
+The target is `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
+`win32-x64` or `win32-arm64`; `dsssl-vscode.vsix`, without one, has no
+program in it and starts the `dssslls` and the `dazzle` of the search path.
+`https://scaly.io/downloads/dsssl-vscode.txt` names the release the packages
+are of, and <https://scaly.io/dazzle/vscode/> says all of it system by
+system. The same files hang on every
+[release](https://github.com/rschleitzer/dazzle/releases) as
+`dsssl-<version>-<target>.vsix`. The extension is not in the editor's
+Marketplace, so nothing brings a newer one by itself: the same line, run
+again, does.
+
+The extension starts the programs it brought along unless the settings name
+others, and reads the `xml.dcl` it brought before an XML document where the
+folder has none. (One package for each system, not one that fetches its
+program when it is first used: an extension that works without the network
+and runs nothing it did not come with.) For another editor the server is in
+the archive of the programs.
 
 On Windows the server takes file names as that system writes them: a drive
 in a uri in either spelling (`file:///c%3A/work/book.dsl`,
@@ -1137,7 +1207,7 @@ procedures, the units, what the option `-2` adds), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
-none -- on the 363 stylesheets of the book's examples, held against what the
+none -- on the 367 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
 the largest file answered with that file's problems in 12 ms, measured on
@@ -1205,7 +1275,7 @@ the DocBook print stylesheets are read and judged in 33 ms, and a key in
 their largest file is answered with that file's problems in 12 ms -- half
 again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
 what `tests/lsp/run.sh` asks the program: every feature, the hand that
-types, the 363 stylesheets against the engine's verdicts.
+types, the 367 stylesheets against the engine's verdicts.
 
 Not here, in a page: the engine's own verdict, and the PDF and the flow
 object tree written by command -- a page's engine is the page's to ask.

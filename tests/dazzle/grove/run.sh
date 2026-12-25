@@ -22,6 +22,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 . tests/toolchain.sh "${1:-}" || exit 2
+# shellcheck disable=SC1091
+. tests/dazzle/status.sh
 set -u
 
 OUT="$(mktemp -d)/dazzle"
@@ -41,7 +43,7 @@ run_case() { # name expected [expected_err] [document]
   ( cd "$WORK" && SCALY_HOME="$ROOT" \
       "$OUT" -t sgml -d "$name.dsl" "$doc" > "$name.out" 2> "$name.err" )
   local rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne "$(want_rc "$WORK/$name.err")" ]; then
     echo "dazzle-grove: FAIL $name (rc=$rc)"; cat "$WORK/$name.err"; exit 1
   fi
   if ! diff -q "$expected" "$WORK/$name.out" > /dev/null; then

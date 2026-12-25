@@ -339,8 +339,7 @@ DSSSL stylesheets. https://github.com/rschleitzer/dazzle
   dsssl/     the catalog and the DTDs that read a stylesheet. dazzle carries
              them; they are here for onsgmls and other SGML tools
              (SGML_CATALOG_FILES=<this directory>/dsssl/catalog)
-  VERSION    what this build is; `dazzle -v < /dev/null` says the same (on
-             Windows `< NUL`: after its version it reads a document)
+  VERSION    what this build is; `dazzle -v` says the same
   LICENSE    the licence
 
 The programs need nothing beside them and may lie anywhere: put them into a

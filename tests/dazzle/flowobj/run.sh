@@ -246,6 +246,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 . tests/toolchain.sh "${1:-}" || exit 2
+# shellcheck disable=SC1091
+. tests/dazzle/status.sh
 set -u
 
 OUT="$(mktemp -d)/dazzle"
@@ -278,7 +280,7 @@ run_transform_case() { # name [extra-flag] [stylesheet-base] [document]
 
 compare() { # name produced rc
   local name="$1" produced="$2" rc="$3"
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne "$(want_rc "$WORK/$name.err")" ]; then
     echo "dazzle-flowobj: FAIL $name (rc=$rc)"; cat "$WORK/$name.err"; exit 1
   fi
   if ! diff -q "$HERE/$name.expected" "$WORK/$produced" > /dev/null; then
