@@ -62,10 +62,11 @@ def rich(text):
     reference to it."""
     return re.sub(r' \{([\w-]+)\}', r' (<xref linkend="\1"/>)', esc(text))
 
-def row_of(name):
-    """A name at the head of its row: the name, and its term for the index."""
+def row_of(name, kind=None):
+    """A name at the head of its row: the name, and its term for the index
+    (`kind`: what the row says it is, for a name that is two things)."""
     import index
-    return f'<literal>{esc(name)}</literal>' + index.named(name)
+    return f'<literal>{esc(name)}</literal>' + index.named(name, kind)
 
 def table(widths, head, rows):
     out = ['<informaltable>', f'  <tgroup cols="{len(widths)}">']
@@ -154,7 +155,7 @@ def count(what):
 def forms_table():
     rows = []
     for n in sorted(forms(), key=lambda n: n['name']):
-        rows.append([row_of(n['name']), 'with <option>-2</option>' if n.get('option2') else '',
+        rows.append([row_of(n['name'], 'form'), 'with <option>-2</option>' if n.get('option2') else '',
                      esc(line_of('form', n['name']))])
     return table([3, 2, 9], ['Form', 'Read', 'What it is'], rows)
 
@@ -172,7 +173,7 @@ def procedures_tables():
         for n in groups[key]:
             p = n['procedure']
             mark = 'prolog' if p.get('prolog') else 'with <option>-2</option>' if n.get('option2') else ''
-            rows.append([row_of(n['name']), arguments(p), mark,
+            rows.append([row_of(n['name'], 'procedure'), arguments(p), mark,
                          esc(line_of('procedure', n['name']))])
         out.append(table([10, 5, 4, 19], ['Procedure', 'Arguments', 'Mark', 'What it gives'], rows))
     return '\n\n'.join(out)
@@ -202,7 +203,7 @@ KINDS = {0: 'A truth value', 1: 'A length', 2: 'A length, or a length with a sha
 def external_table():
     rows = []
     for e in sorted(extensions('procedures'), key=short):
-        rows.append([row_of(short(e)), esc(owner(e)), arguments(e),
+        rows.append([row_of(short(e), 'procedure'), esc(owner(e)), arguments(e),
                      rich(line_of('extension-procedure', short(e)))])
     return table([10, 6, 5, 17], ['Procedure', 'Owner', 'Arguments', 'What it gives'], rows)
 
@@ -212,8 +213,11 @@ def extension_classes_table():
         text = rich(line_of('extension-class', short(e)))
         if e.get('atomic'): text += ' It takes no content.'
         if e['characteristics']:
-            text += ' Its characteristics: ' + ', '.join(lit(x + ':') for x in e['characteristics']) + '.'
-        rows.append([row_of(short(e)), esc(owner(e)), under(e), text.strip()])
+            # (they have no row of their own: this is their place)
+            import index
+            text += ' Its characteristics: ' + ', '.join(lit(x + ':') + index.named(x + ':')
+                                                         for x in e['characteristics']) + '.'
+        rows.append([row_of(short(e), 'flow object class'), esc(owner(e)), under(e), text.strip()])
     return table([5, 3, 3, 9], ['Class', 'Owner', 'Bound under', 'What it is'], rows)
 
 def extension_characteristics_table():
@@ -228,7 +232,7 @@ def classes_list():
     for n in sorted(classes(), key=lambda n: n['name']):
         c = n['class']
         out.append('  <varlistentry>')
-        out.append(f'    <term>{row_of(n["name"])}</term>')
+        out.append(f'    <term>{row_of(n["name"], "flow object class")}</term>')
         out.append('    <listitem>')
         text = esc(line_of('class', n['name']))
         if c.get('atomic'): text += ' It takes no content.'

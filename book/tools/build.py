@@ -171,12 +171,12 @@ FIRST = 'first-run'
 names = sys.argv[1:] or [os.path.basename(p)[:-4] for p in sorted(glob.glob(S + '/src/*.xml'))]
 for name in names:
     t = open(f'{S}/src/{name}.xml').read()
-    # the listings first, then the index terms of the text (index.py), and
-    # the tables of reference last: their rows have their terms already
+    # the listings and the tables of reference first (their rows have
+    # their index terms already), then the index terms of the text
+    # (index.py)
     t = numbered(t)
-    t = re.sub(r'@@(?!ref )(\w+) ([^@]+)@@', directive, t)
-    t = index.indexed(name, t, sees_here=(name == FIRST))
     t = re.sub(r'@@(\w+) ([^@]+)@@', directive, t)
+    t = index.indexed(name, t, sees_here=(name == FIRST))
     open(f'{OUT}/{name}.xml', 'w').write(t)
     words = len(re.sub(r'<[^>]+>', ' ', t).split())
     print(name, words, 'words')

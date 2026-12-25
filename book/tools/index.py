@@ -3,19 +3,34 @@
 
 The index of the book is made by the stylesheet from the index terms of the
 document, and the index terms are laid into the chapters here, when build.py
-makes them from their templates -- none is written by hand in a template:
+makes them from their templates -- none is written by hand in a template.
+What the index has is said in src/index.txt, and by the engine:
 
-- a form, a procedure, a flow object class or a characteristic (what the
-  engine says of its language, as the appendices of reference have it, and
-  the names of src/index.txt) wherever a section names it in its text, once
-  for each section; in the section whose title names it, as the place to
-  read first;
-- an option of the command line likewise;
-- a term a chapter introduces (firstterm), as the place to read first;
-- what src/index.txt says a section is about, at the head of that section.
+- every form, procedure, flow object class and characteristic the engine
+  says its language has is ONE line of the index, with its row in the
+  appendices of reference as a place (reference.py asks named() for the
+  term of a row). Beyond the row it has the places src/index.txt names
+  ([place]) -- the sections that explain it, not those that use it --,
+  each where the section first names it, and the section whose title names
+  it. One of them may be the place to read first: it is printed bold;
+- an option of the command line and a variable of the environment
+  likewise, without a row;
+- a notion has the sections src/index.txt says are about it ([section]:
+  the term at the head of the section, or over the whole of it as a
+  range) and the paragraphs it names ([paragraph]);
+- a term a chapter introduces (firstterm) is the place to read first of
+  what src/index.txt files it under;
+- a word that only refers to another ([see]).
 
-The rows of the appendices get their terms from reference.py (term()).
-Run by itself this file says what src/index.txt names and no chapter has.
+A name of the language is set in the index as the text sets it (literal,
+option), so that a name is told from a notion at a glance; a name that is
+one plain word says what it is behind it -- "if (form)", "table (flow object
+class)" --, and so do the two names that are two things, element and id.
+
+Run by itself this file holds src/index.txt against the templates, and the
+chapters as they lie against what an index is to be: it says a section or a
+name the table has and no chapter, a text filed with two kinds of markup,
+a range that does not end, and counts what a reader would trip over.
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,67 +41,142 @@ S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def esc(t):
     return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
-def term(primary, secondary=None, tag=None, preferred=False):
-    """One index term. `primary` is text; `tag` the element it is set in.
-    No term says what it is sorted as: the stylesheet files a term by its
-    letters, whatever signs stand in it or before it, and keeps apart what
-    differs in a capital or a sign."""
-    shown = f'<{tag}>{esc(primary)}</{tag}>' if tag else esc(primary)
+# What a term of src/index.txt may be marked up with: what the chapters
+# mark such a thing up with.
+MARKUP = ('literal', 'option', 'filename', 'command', 'replaceable')
+
+def shown(text):
+    """A part of a term as XML: text, and the few elements a name is set in."""
+    out, at = [], 0
+    for m in re.finditer(r'<(/?)(\w+)>', text):
+        if m.group(2) not in MARKUP: raise SystemExit(f'src/index.txt: {text}: no markup for a term: {m.group(2)}')
+        out.append(esc(text[at:m.start()])); out.append(m.group(0)); at = m.end()
+    out.append(esc(text[at:]))
+    return ''.join(out)
+
+def term(primary, secondary=None, preferred=False, more=''):
+    """One index term; its parts are XML already. No term says what it is
+    sorted as: the stylesheet files a term by its letters, whatever signs
+    stand in it or before it, and keeps apart what differs in a capital or
+    a sign."""
     how = ' significance="preferred"' if preferred else ''
-    second = f'<secondary>{esc(secondary)}</secondary>' if secondary else ''
-    return f'<indexterm{how}><primary>{shown}</primary>{second}</indexterm>'
-
-def named(name, preferred=False):
-    """The term of a name of the language, as the appendices file it."""
-    return term(name, tag='literal', preferred=preferred)
-
-def optioned(name, preferred=False):
-    """The term of an option."""
-    return term(name, tag='option', preferred=preferred)
-
-_loaded = None
-def load():
-    global _loaded
-    if _loaded: return _loaded
-    plain = {n['name'] for n in reference.names()
-             if ('form' in n or 'procedure' in n or 'class' in n) and not n['name'].startswith('__')}
-    characteristics = {n['name'] for n in reference.inherited()} | set(reference.own_characteristics())
-    # and what the engine has beyond the standard
-    plain |= {reference.short(e) for what in ('procedures', 'flow-object-classes')
-              for e in reference.extensions(what)}
-    characteristics |= {reference.short(e) for e in reference.extensions('characteristics')}
-    characteristics |= {c for e in reference.extensions('flow-object-classes') for c in e['characteristics']}
-    first, sections, sees, kind = {}, {}, [], None
-    for line in open(os.path.join(S, 'src', 'index.txt')):
-        line = line.rstrip('\n')
-        if not line or line.startswith('#'): continue
-        m = re.fullmatch(r'\[(\w+)\]', line)
-        if m: kind = m.group(1); continue
-        if kind == 'name':
-            if line.endswith(':'): characteristics.add(line[:-1])
-            else: plain.add(line)
-            continue
-        key, value = line.split('\t')
-        if kind == 'firstterm': first[key] = value
-        elif kind == 'section':
-            for sid in value.split():
-                sections.setdefault(sid, []).append(key)
-        elif kind == 'see': sees.append((key, value))
-        else: raise SystemExit(f'src/index.txt: no kind for {line}')
-    _loaded = (plain, characteristics, first, sections, sees)
-    return _loaded
+    second = f'<secondary>{secondary}</secondary>' if secondary else ''
+    return f'<indexterm{how}{more}><primary>{primary}</primary>{second}</indexterm>'
 
 def parts(text):
     """'a; b' -> ('a', 'b')"""
     a, _, b = text.partition('; ')
     return a, (b or None)
 
+def written(what, preferred=False, more=''):
+    """The term of a line of src/index.txt: 'a' or 'a; b'."""
+    a, b = parts(what)
+    return term(shown(a), shown(b) if b else None, preferred, more)
+
+# ---- the names of the language --------------------------------------------
+
+# A name that is one plain word says what it is ("list (procedure)"), and
+# so does a name that is two things; False: only the latter.
+QUALIFY_WORDS = True
+
+_kinds = None
+def kinds():
+    """name -> what it is, in the words of the index; a characteristic by
+    its name with the colon."""
+    global _kinds
+    if _kinds is not None: return _kinds
+    k = {}
+    def add(name, what):
+        if what not in k.setdefault(name, []): k[name].append(what)
+    for n in reference.names():
+        if n['name'].startswith('__'): continue
+        if 'form' in n: add(n['name'], 'form')
+        if 'procedure' in n: add(n['name'], 'procedure')
+        if 'class' in n: add(n['name'], 'flow object class')
+    for e in reference.extensions('procedures'): add(reference.short(e), 'procedure')
+    for e in reference.extensions('flow-object-classes'): add(reference.short(e), 'flow object class')
+    characteristics = {n['name'] for n in reference.inherited()} | set(reference.own_characteristics())
+    characteristics |= {reference.short(e) for e in reference.extensions('characteristics')}
+    characteristics |= {c for e in reference.extensions('flow-object-classes') for c in e['characteristics']}
+    for c in characteristics: k[c + ':'] = ['characteristic']
+    for name, what in load()[0].items(): k.setdefault(name, [what or 'variable'])
+    _kinds = k
+    return k
+
+def named(name, kind=None, preferred=False):
+    """The term of a name of the language: `kind` is what it is here, for
+    a name that is two things."""
+    what = kinds().get(name)
+    if not what: raise SystemExit(f'index: the engine has no {name}')
+    if kind is None:
+        if len(what) > 1: raise SystemExit(f'index: {name} is {" and ".join(what)}: which is meant?')
+        kind = what[0]
+    elif kind not in what: raise SystemExit(f'index: {name} is no {kind}')
+    if load()[0].get(name): said = True          # src/index.txt says what it is
+    elif what == ['variable']: said = False
+    else: said = len(what) > 1 or (QUALIFY_WORDS and re.fullmatch(r'[a-z]+', name) is not None)
+    return term(f'<literal>{esc(name)}</literal>' + (f' ({kind})' if said else ''), preferred=preferred)
+
+def optioned(name, preferred=False):
+    """The term of an option."""
+    return term(f'<option>{esc(name)}</option>', preferred=preferred)
+
+def key_of(text):
+    """A line of [place]: 'name' or 'name (kind)' -> (name, kind or None)."""
+    m = re.fullmatch(r'(\S+) \(([a-z ]+)\)', text)
+    return (m.group(1), m.group(2)) if m else (text, None)
+
+def flagged(word):
+    """'id', 'id!', 'id+', 'id!+' -> (id, read first, a range)"""
+    m = re.fullmatch(r'([\w.-]+?)([!+]*)', word)
+    if not m: raise SystemExit(f'src/index.txt: no section: {word}')
+    return m.group(1), '!' in m.group(2), '+' in m.group(2)
+
+_loaded = None
+def load():
+    """src/index.txt: (names, first, sections, places, paragraphs, sees).
+    names: name -> what it is, or None;
+    sections: id -> [(term, read first, range)]; places: id -> [(name,
+    kind, read first)]; paragraphs: id -> [(term, read first, words)]"""
+    global _loaded
+    if _loaded: return _loaded
+    names, first, sections, places, paragraphs, sees, kind = {}, {}, {}, {}, {}, [], None
+    for line in open(os.path.join(S, 'src', 'index.txt')):
+        line = line.rstrip('\n')
+        if not line or line == '#' or line.startswith('# '): continue
+        m = re.fullmatch(r'\[(\w+)\]', line)
+        if m: kind = m.group(1); continue
+        fields = line.split('\t')
+        if kind == 'name':
+            names[fields[0]] = fields[1] if len(fields) > 1 else None
+        elif kind == 'firstterm':
+            first[fields[0]] = (fields[1], len(fields) > 2 and fields[2] == 'plain')
+        elif kind == 'section':
+            for word in fields[1].split():
+                sid, read_first, ranged = flagged(word)
+                sections.setdefault(sid, []).append((fields[0], read_first, ranged))
+        elif kind == 'place':
+            for word in fields[1].split():
+                sid, read_first, ranged = flagged(word)
+                places.setdefault(sid, []).append(key_of(fields[0]) + (read_first,))
+        elif kind == 'paragraph':
+            sid, read_first, ranged = flagged(fields[1])
+            paragraphs.setdefault(sid, []).append((fields[0], read_first, ' '.join(fields[2].split())))
+        elif kind == 'see': sees.append((fields[0], fields[1]))
+        else: raise SystemExit(f'src/index.txt: no kind for {line}')
+    _loaded = (names, first, sections, places, paragraphs, sees)
+    return _loaded
+
 def of_literal(text):
-    """The term a name in the text is filed under, or None."""
-    plain, characteristics, first, sections, sees = load()
-    if text.endswith(':') and text[:-1] in characteristics: return text
-    if text in plain: return text
-    if text in characteristics: return text + ':'
+    """The name of the language a piece of the text names, or None: the
+    name itself, a characteristic with or without its colon, or a call
+    written out, which names what is called."""
+    k = kinds()
+    text = ' '.join(text.split())
+    if text in k: return text
+    if text + ':' in k and k[text + ':'] == ['characteristic']: return text + ':'
+    m = re.match(r'\(([^\s()]+)[\s)]', text)
+    if m and m.group(1) in k: return m.group(1)
     return None
 
 def option_word(text):
@@ -96,101 +186,238 @@ def option_word(text):
     return m.group(1) if m else None
 
 _options = None
-def of_option(text):
-    """The option of the engine a text names, or None: the options are
-    those the chapter on the command line names, and the language
-    server's one. Another program's option has no term."""
+def options():
+    """The options of the engine: those the chapter on the command line
+    names, and the language server's one. Another program's option has no
+    term."""
     global _options
     if _options is None:
         chapter = open(os.path.join(S, 'src', 'command-line.xml')).read()
         _options = {option_word(x) for x in re.findall(r'<option>([^<]+)</option>', chapter)} | {'--knowledge'}
+        _options.discard(None)
+    return _options
+
+def of_option(text):
+    """The option of the engine a text names, or None."""
     word = option_word(text)
-    return word if word in _options else None
+    return word if word in options() else None
 
 # What is looked at in a chapter, in its order.
 TOKEN = re.compile(
     r'(?P<listing><(programlisting|screen)\b.*?</(?:programlisting|screen)>)'
+    r'|(?P<term><indexterm\b.*?</indexterm>)'
     r'|(?P<title><title>.*?</title>)'
     r'|(?P<section><(?:section|chapter|appendix)\b[^>]*>)'
-    r'|(?P<para><(?:para|entry)\b[^>]*>)'
+    r'|(?P<end></(?:section|chapter|appendix)>)'
+    r'|(?P<para><(?P<block>para|entry|term)\b[^>]*>)'
+    r'|(?P<close></(?P<closed>para|entry|term)>)'
     r'|(?P<name><(literal|code)>(?P<text>[^<]+)</(?:literal|code)>)'
     r'|(?P<option><option>(?P<otext>[^<]+)</option>)'
     r'|(?P<first><firstterm>(?P<ftext>[^<]+)</firstterm>)', re.S)
+
+def plain(xml):
+    """What a paragraph says, to find it by its words."""
+    xml = re.sub(r'<indexterm\b.*?</indexterm>', '', xml, flags=re.S)
+    xml = re.sub(r'<[^>]+>', '', xml)
+    xml = xml.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
+    return ' '.join(xml.split())
 
 SEEN = {'sections': set(), 'first': set()}
 
 def indexed(chapter, t, sees_here=False):
     """The chapter with its index terms."""
-    plain, characteristics, first, sections, sees = load()
-    out, at = [], 0
-    seen = set()          # what this section has a term for
-    pending = []          # terms for the head of the next paragraph
-    for m in TOKEN.finditer(t):
-        out.append(t[at:m.end()]); at = m.end()
-        if m.group('listing'): continue
+    names, first, sections, places, paragraphs, sees = load()
+    tokens = list(TOKEN.finditer(t))
+
+    def name_of(m):
+        if m.group('name'): return of_literal(m.group('text'))
+        return of_option(m.group('otext'))
+
+    # A first look: which token begins the paragraph a term is to stand in,
+    # where a name is first named in a section that explains it, and where
+    # a section ends that is a range.
+    before = {}           # token number -> terms to stand right before it
+    behind = {}           # token number -> terms to stand right behind it
+    open_now, head_of, last_close, counted = [], {}, {}, {}
+    wanted = {}           # (section, name, kind) -> read first; taken out when placed
+    words = {}            # section -> [[term, read first, words, placed]]
+    def range_id(sid):
+        counted[sid] = counted.get(sid, 0) + 1
+        return f'ix.{sid}.{counted[sid]}'
+    for n, m in enumerate(tokens):
         if m.group('section'):
-            seen = set()
             sid = re.search(r'xml:id="([^"]+)"', m.group('section'))
-            if sid:
-                SEEN['sections'].add(sid.group(1))
-                for what in sections.get(sid.group(1), []):
-                    a, b = parts(what)
-                    pending.append(term(a, b))
-        elif m.group('title'):
-            # what the title names is read here first
-            for n in re.finditer(r'<(?:literal|code)>([^<]+)</(?:literal|code)>', m.group('title')):
-                name = of_literal(n.group(1).strip())
-                if name and name not in seen:
-                    seen.add(name); pending.append(named(name, preferred=True))
-            for n in re.finditer(r'<option>([^<]+)</option>', m.group('title')):
-                name = of_option(n.group(1))
-                if name and name not in seen:
-                    seen.add(name); pending.append(optioned(name, preferred=True))
+            sid = sid.group(1) if sid else f'?{n}'
+            open_now.append(sid)
+            SEEN['sections'].add(sid)
+            for name, kind, read_first in places.get(sid, []): wanted[sid, name, kind] = read_first
+            words[sid] = [[what, read_first, text, False] for what, read_first, text in paragraphs.get(sid, [])]
+        elif m.group('end'):
+            sid = open_now.pop()
+            for (s, name, kind), read_first in list(wanted.items()):
+                if s != sid: continue
+                # explained here and named only in a listing or a title:
+                # at the head of the section
+                if sid not in head_of: raise SystemExit(f'{chapter}: {sid} has no paragraph for {name}')
+                made = optioned(name, read_first) if option_word(name) == name else named(name, kind, read_first)
+                behind.setdefault(head_of[sid], []).append(made)
+                del wanted[s, name, kind]
+            for what, read_first, text, placed in words.get(sid, []):
+                if not placed: raise SystemExit(f'src/index.txt: {sid} has no paragraph that says: {text}')
+            ranges = [(what, read_first) for what, read_first, ranged in sections.get(sid, []) if ranged]
+            if ranges and sid not in last_close: raise SystemExit(f'{chapter}: {sid} has no paragraph to end a range in')
+            for what, read_first in ranges:
+                rid = range_id(sid)
+                behind.setdefault(head_of[sid], []).append(
+                    written(what, read_first, f' class="startofrange" xml:id="{rid}"'))
+                before.setdefault(last_close[sid], []).append(f'<indexterm class="endofrange" startref="{rid}"/>')
         elif m.group('para'):
+            if m.group('block') != 'term':
+                for sid in open_now:
+                    head_of.setdefault(sid, n)
+            # the paragraph by its words: this one, to where it ends
+            waiting = [w for sid in open_now for w in words.get(sid, []) if not w[3]]
+            if waiting:
+                end = re.compile(r'</(?:para|entry|term)>').search(t, m.end())
+                said = plain(t[m.end():end.start() if end else len(t)])
+                for w in waiting:
+                    if w[2] in said:
+                        w[3] = True
+                        behind.setdefault(n, []).append(written(w[0], w[1]))
+        elif m.group('close'):
+            if m.group('closed') != 'term':
+                for sid in open_now: last_close[sid] = n
+        elif m.group('name') or m.group('option'):
+            name = name_of(m)
+            if name:
+                for (sid, wname, kind) in list(wanted):
+                    if wname == name and sid in open_now:
+                        read_first = wanted.pop((sid, wname, kind))
+                        made = optioned(name, read_first) if m.group('option') else named(name, kind, read_first)
+                        before.setdefault(n, []).append(made)
+    # The sections' own terms, at the head of each.
+    for sid, n in head_of.items():
+        for what, read_first, ranged in sections.get(sid, []):
+            if not ranged: behind.setdefault(n, []).insert(0, written(what, read_first))
+    for sid in words:
+        if sections.get(sid) and sid not in head_of:
+            raise SystemExit(f'{chapter}: {sid} has no paragraph for its terms')
+
+    out, at = [], 0
+    stack, titled = [], []     # the open sections; names a title names, for the next paragraph
+    for n, m in enumerate(tokens):
+        out.append(t[at:m.start()]); at = m.end()
+        out.extend(before.get(n, []))
+        out.append(m.group(0))
+        if m.group('section'):
+            sid = re.search(r'xml:id="([^"]+)"', m.group('section'))
+            stack.append(sid.group(1) if sid else '?')
+        elif m.group('end'):
+            stack.pop()
+        elif m.group('title'):
+            # what a title names is read there first, unless the table says
+            # another place is, or names the section itself for it
+            here = {(name, kind) for name, kind, read_first in places.get(stack[-1], [])} if stack else set()
+            for x in re.finditer(r'<(literal|code|option)>([^<]+)</\1>', m.group('title')):
+                name = of_option(x.group(2)) if x.group(1) == 'option' else of_literal(x.group(2))
+                if not name or any(h[0] == name for h in here): continue
+                elsewhere = any(p[0] == name and p[2] for ps in places.values() for p in ps)
+                what = kinds().get(name, [None])
+                if len(what) > 1: raise SystemExit(f'{chapter}: a title names {name}; src/index.txt must say which is meant')
+                titled.append(optioned(name, not elsewhere) if x.group(1) == 'option' else named(name, None, not elsewhere))
+        elif m.group('para') and m.group('block') != 'term':
             if sees_here:
                 for a, b in sees:
-                    pending.append(f'<indexterm><primary>{esc(a)}</primary><see>{esc(b)}</see></indexterm>')
+                    pa, pb = parts(a)
+                    second = f'<secondary>{shown(pb)}</secondary>' if pb else ''
+                    out.append(f'<indexterm><primary>{shown(pa)}</primary>{second}<see>{shown(b)}</see></indexterm>')
                 sees_here = False
-            out.extend(pending); pending = []
-        elif m.group('name'):
-            name = of_literal(' '.join(m.group('text').split()))
-            if name and name not in seen:
-                seen.add(name); out.append(named(name))
-        elif m.group('option'):
-            name = of_option(m.group('otext'))
-            if name and name not in seen:
-                seen.add(name); out.append(optioned(name))
+            out.extend(titled); titled = []
         elif m.group('first'):
             text = ' '.join(m.group('ftext').split())
             SEEN['first'].add(text); SEEN['first'].add(f'{chapter}:{text}')
-            what = first.get(f'{chapter}:{text}', first.get(text, text))
+            what, is_plain = first.get(f'{chapter}:{text}', first.get(text, (text, False)))
             if what != '-':
-                a, b = parts(what)
-                out.append(term(a, b, preferred=True))
+                out.append(written(what, not is_plain))
+        out.extend(behind.get(n, []))
     out.append(t[at:])
-    if pending: raise SystemExit(f'{chapter}: index terms without a paragraph to stand in')
+    if titled: raise SystemExit(f'{chapter}: index terms without a paragraph to stand in')
     return ''.join(out)
 
-if __name__ == '__main__':
-    # what the table names and the chapters do not have
-    import glob
-    plain, characteristics, first, sections, sees = load()
+# ---- held against the templates and the chapters ---------------------------
+
+TERM = re.compile(r'<indexterm\b([^>]*?)(?:/>|>(.*?)</indexterm>)', re.S)
+
+def check():
+    import glob, collections
+    names, first, sections, places, paragraphs, sees = load()
+    bad = []
     ids, terms = set(), set()
     for f in glob.glob(os.path.join(S, 'src', '*.xml')):
         text = open(f).read()
         ids |= set(re.findall(r'xml:id="([^"]+)"', text))
         terms |= {' '.join(x.split()) for x in re.findall(r'<firstterm>([^<]+)</firstterm>', text)}
-    bad = [s for s in sections if s not in ids]
-    bad += [k for k in first if k.split(':')[-1] not in terms]
-    for b in bad: print('src/index.txt:', b, 'is in no chapter')
-    # a term of the table that has the text of a name of the language: the
-    # stylesheet makes one line of two terms of one text
-    names = {n: n for n in plain} | {n + ':': n + ':' for n in characteristics}
-    said = {parts(k)[0] for ks in sections.values() for k in ks} | {parts(v)[0] for v in first.values()} | {a for a, b in sees}
-    said |= {x for x in terms if x not in first and not any(k.endswith(':' + x) for k in first)}
-    for s in sorted(said):
-        if s in names and s != '-':
-            print('src/index.txt:', repr(s), 'is the text of the name', names[s]); bad.append(s)
-    print(len(sections), 'sections,', len(first), 'first terms,', len(sees), 'references,',
-          len(plain) + len(characteristics), 'names')
-    sys.exit(1 if bad else 0)
+    for kind, table in (('section', sections), ('place', places), ('paragraph', paragraphs)):
+        bad += [f'[{kind}] {s} is in no chapter' for s in table if s not in ids]
+    bad += [f'[firstterm] {k} is in no chapter' for k in first if k.split(':')[-1] not in terms]
+    for sid, ps in places.items():
+        for name, kind, read_first in ps:
+            if option_word(name) == name:
+                if name not in options(): bad.append(f'[place] {name} is no option of the chapter on the command line')
+            elif name not in kinds(): bad.append(f'[place] the engine has no {name}')
+    for name in sorted({p[0:2] for ps in places.values() for p in ps}):
+        n = sum(1 for ps in places.values() for p in ps if p[0:2] == name and p[2])
+        if n > 1: bad.append(f'[place] {name[0]} is read first at {n} places')
+
+    # the chapters as they lie: what a line of the index is made of
+    lines = collections.defaultdict(lambda: {'places': 0, 'first': 0, 'see': 0})
+    markup = collections.defaultdict(set)
+    opened, closed = set(), set()
+    def text_of(xml): return re.sub(r'<[^>]+>', '', xml)
+    for f in sorted(glob.glob(os.path.join(S, 'chapters', '*.xml'))):
+        for m in TERM.finditer(open(f).read()):
+            attributes, body = m.group(1), m.group(2) or ''
+            if 'endofrange' in attributes:
+                closed.add(re.search(r'startref="([^"]+)"', attributes).group(1)); continue
+            i = re.search(r'xml:id="([^"]+)"', attributes)
+            if i: opened.add(i.group(1))
+            key = []
+            for part in ('primary', 'secondary'):
+                p = re.search(rf'<{part}[^>]*>(.*?)</{part}>', body, re.S)
+                key.append(text_of(p.group(1)) if p else None)
+                # the markup of a part: its tags, without the text
+                if p: markup[key[-1]].add(''.join(re.findall(r'<[^>]+>', p.group(1))))
+            line = lines[tuple(key)]
+            if '<see>' in body: line['see'] += 1; continue
+            line['places'] += 1
+            if 'preferred' in attributes: line['first'] += 1
+    bad += [f'a range that does not end: {r}' for r in sorted(opened - closed)]
+    bad += [f'{text}: filed with and without markup, or with two kinds: {sorted(how)}'
+            for text, how in sorted(markup.items()) if len(how) > 1]
+    primaries = collections.defaultdict(list)
+    for (primary, secondary), line in lines.items(): primaries[primary].append((secondary, line))
+    for primary, under in sorted(primaries.items()):
+        for secondary, line in under:
+            what = primary + (', ' + secondary if secondary else '')
+            if line['places'] > 6: bad.append(f'{what}: {line["places"]} places')
+            if line['first'] > 1: bad.append(f'{what}: read first at {line["first"]} places')
+            if line['places'] and line['see']: bad.append(f'{what}: places, and a see')
+        seconds = [s for s, line in under if s]
+        own = [line for s, line in under if not s]
+        if not seconds and own and own[0]['places'] == 1 and own[0]['first']:
+            bad.append(f'{primary}: its one place is marked as the one to read first')
+        if len(seconds) == 1: bad.append(f'{primary}: one secondary alone, {seconds[0]}')
+        if len(seconds) > 7: bad.append(f'{primary}: {len(seconds)} secondaries')
+        if seconds and own and own[0]['places'] > 1: bad.append(f'{primary}: {own[0]["places"]} places of its own beside its secondaries')
+    known = set(primaries) | {f'{p}, {s}' for p, under in primaries.items() for s, line in under if s}
+    for a, b in sees:
+        if text_of(b) not in known: bad.append(f'[see] {a}: nothing is filed under {text_of(b)}')
+    for b in bad: print('index:', b)
+    n_lines = sum(len(under) + (0 if any(s is None for s, l in under) else 1) for under in primaries.values())
+    print(len(primaries), 'primaries,', n_lines, 'lines;',
+          sum(len(v) for v in sections.values()), 'sections,', sum(len(v) for v in places.values()), 'places of names,',
+          sum(len(v) for v in paragraphs.values()), 'paragraphs,', len(first), 'first terms,', len(sees), 'references')
+    return 1 if bad else 0
+
+if __name__ == '__main__':
+    sys.exit(check())
