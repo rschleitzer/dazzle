@@ -10,11 +10,15 @@
 ;; paragraph in a narrow column, each time under its heading: whole words;
 ;; parted; at least four letters before and behind a hyphen; a language
 ;; without patterns; no two lines in a row that end in a hyphen; the
-;; patterns of a country; and ragged.
+;; patterns of a country; ragged; and a name: a text that says behind
+;; which characters a line may end in it (break-after-chars:) is parted
+;; there and by no pattern -- a hyphen in it would be read as its own.
 (declare-characteristic page-n-columns
   "UNREGISTERED::James Clark//Characteristic::page-n-columns" 1)
 (declare-characteristic page-column-sep
   "UNREGISTERED::James Clark//Characteristic::page-column-sep" 36pt)
+(declare-characteristic break-after-chars
+  "UNREGISTERED::Dazzle//Characteristic::break-after-chars" "")
 (define (attr name) (attribute-string name))
 (element doc
   (make simple-page-sequence
@@ -35,6 +39,7 @@
     hyphenation-ladder-count: (if (attr "ladder") 1 #f)
     (process-children)))
 (element code (make sequence font-family-name: "Courier" (process-children)))
+(element name (make sequence font-family-name: "Courier" break-after-chars: "_" (process-children)))
 </style-specification-body>
 </style-specification>
 </style-sheet>

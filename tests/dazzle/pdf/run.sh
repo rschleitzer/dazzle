@@ -111,13 +111,31 @@
 # --: a paragraph whole, parted, with four letters at least on either side
 # of a hyphen, in a language without patterns, with no two hyphens in a
 # row, by the patterns of a country, and ragged; a word parted otherwise
-# than the patterns part it (patterns/hyph-zz.hyp.txt).
+# than the patterns part it (patterns/hyph-zz.hyp.txt); and a name -- a
+# text with break-after-chars: --, which no pattern parts.
 #
 # wraps: lines kept as they are and broken where they are too long (lines:
 # 'asis-wrap) -- the line that goes on indented (asis-wrap-indent:), the
 # line that was broken with a character at its end (asis-wrap-char:), a
 # listing with neither, with either and with both, a line of one word that
 # is parted, and a listing in the cell of a table.
+#
+# names: a long name in running text -- a line ends in it behind one of
+# the characters break-after-chars: names or before one of
+# break-before-chars:, with nothing put in (DAZZLE_HYPHENATION,
+# tools/release.sh, toggle_list(), book and .xml), and a line that
+# ends in a word parted because it is wider than its line has
+# word-wrap-char: at its end, with room left for it: the same paragraph
+# with neither, with either and with both, justified, what is a place and
+# what is none in the narrow cells of a table, the entries of an index, a
+# word of the paragraph's own text, and a listing, which has no such places.
+#
+# balance: columns that are balanced and what stays together -- a letter
+# of an index that stays with its first entry is not left at the head of
+# the first column with its entries in the second, a block that stays
+# whole is not parted for the balance: the columns end at the next height
+# at which everything stays, in a set under a title and on the last page
+# of a sequence in two columns.
 #
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
@@ -249,6 +267,8 @@ run_case tables
 run_case numbers
 run_case hyphens "" patterns
 run_case wraps
+run_case names
+run_case balance
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one

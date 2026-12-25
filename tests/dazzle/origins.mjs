@@ -53,6 +53,13 @@
 //    element --, the line behind it begins asis-wrap-indent in, and a
 //    line that ends where the document ends it has neither (wraps.sgml of
 //    the pdf suite);
+//  - a line that ends in a word parted because it is wider than its line
+//    has word-wrap-char at its end as text of the stylesheet's -- a run of
+//    no element, the last of its line, within the room of the line --, a
+//    line that ends behind one of break-after-chars or before one of
+//    break-before-chars has nothing put in,
+//    and no line of a paragraph runs over its edge (names.sgml of the pdf
+//    suite);
 //  - a mark in a line says how its element sets its text -- the size,
 //    the baseline of that text in the line, slanted or bold --, and no
 //    other mark does; in `all` an emphasis says slanted and an element
@@ -95,7 +102,7 @@ if (!work) {
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [fixtures, 'footnotes', ''], [origins, 'all', ''], [origins, 'cells', ''],
-  [origins, 'rules', ''], [origins, 'ends', ''], [fixtures, 'wraps', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
+  [origins, 'rules', ''], [origins, 'ends', ''], [fixtures, 'wraps', ''], [fixtures, 'names', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -119,6 +126,10 @@ let said_empty = 0, like_seen = 0;
 // the lines of the listings of wraps.sgml that have the stylesheet's
 // character at their end, and those indented behind a line that was broken
 let wrap_glyphs = 0, wrap_indents = 0;
+// the lines of names.sgml that end in a word with the stylesheet's
+// character behind it, and those that end behind a character a name may
+// be broken behind, with nothing put in
+let word_glyphs = 0, name_places = 0, before_places = 0;
 // the elements of origins/ends.sgml marked on the page of their chapter,
 // and the paragraphs without content there that say their line has no room
 let ends_marked = 0, no_room = 0;
@@ -597,6 +608,44 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       });
     });
   }
+  if (name === 'names') {
+    // A long name in running text. A line that ends in a word -- the
+    // character of the document behind its last one is no white space,
+    // and its last one is none a line may end behind -- has the
+    // stylesheet's character at its end where its text says one
+    // (word-wrap-char: the not sign of the names, the plus of a
+    // paragraph): a run of no element, the last of the line and within
+    // what the line says it is wide; and nothing else on these pages is
+    // text of the stylesheet's. A line that ends behind one of - _ / . :
+    // in a name (break-after-chars) has nothing put in. No line of a
+    // paragraph reaches over its edge: the page less its margins of 10 mm
+    // and the end indent of 20 mm.
+    const WHITE = new Set([0x20, 0x09, 0x0A, 0x0D]);
+    const PLACES = new Set([...'-_/.:(,=;'].map(c => c.codePointAt(0)));
+    for (const page of doc.pages) {
+      page.lines.forEach((l, i) => {
+        const of_document = l[5].filter(r => r[5] >= 0 && r[2] >= 0), end = of_document[of_document.length - 1];
+        const others = l[5].filter(r => r[5] < 0 && r[2] >= 0);
+        const glyph = others.filter(r => (page.ops[r[2]][6] === '\u00ac' || page.ops[r[2]][6] === '+') && r === l[5][l[5].length - 1]);
+        if (others.length !== glyph.length || glyph.length > 1) fail(`names: a line has text that is not the document's and not the character at its end: ${JSON.stringify(others.map(r => page.ops[r[2]][6]))}`);
+        if (names[l[6]] === 'p' && l[0] + l[2] > page.width - 85039 + 1) fail(`names: a line of a paragraph begins at ${l[0]} and is ${l[2]} wide, over its edge at ${page.width - 85039}`);
+        if (!end) return;
+        const text = elements[end[5]], last = text[end[6] + end[4] - 1], behind = text[end[6] + end[4]];
+        if (glyph.length > 0) {
+          word_glyphs++;
+          const g = glyph[0];
+          if (g[0] + g[1] > l[0] + l[2] + 1 || g[0] < end[0] + end[1] - 1) fail(`names: the character at the end of a line is at ${g[0]}, the text ends at ${end[0] + end[1]} and the line at ${l[0] + l[2]}`);
+          // (a part that ends with its element: the word goes on in another)
+          if (behind !== undefined && WHITE.has(behind)) fail(`names: a line that ends at a blank has the character of a word that is parted: ${JSON.stringify(String.fromCodePoint(...text.slice(end[6], end[6] + end[4])))}`);
+          if (names[end[5]] === 'name' || names[end[5]] === 'plain') fail(`names: a line that ends in a text without word-wrap-char has a character at its end`);
+        } else if (behind !== undefined && !WHITE.has(behind) && PLACES.has(last) && (names[end[5]] === 'name' || names[end[5]] === 'code'))
+          name_places++;
+        // (... and one that ends before a point of break-before-chars)
+        else if (behind === 0x2E && names[end[5]] === 'code' && /[A-Za-z0-9]/.test(String.fromCodePoint(last)))
+          before_places++;
+      });
+    }
+  }
   if (name === 'cells') {
     // The cells are made by the rule of their row: the paragraph of a cell
     // is the cell's all the same -- of the one that has text of its own,
@@ -654,7 +703,8 @@ if (moded_lines === 0) { console.log('dazzle-origins: FAIL no line names the ele
 if (slanted === 0) { console.log('dazzle-origins: FAIL no mark says that an emphasis sets its text slanted'); process.exit(1); }
 if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in parts on two pages`); process.exit(1); }
 if (wrap_glyphs < 12 || wrap_indents < 12) { console.log(`dazzle-origins: FAIL ${wrap_glyphs} lines of a listing with the stylesheet's character at their end, ${wrap_indents} indented behind a line that was broken`); process.exit(1); }
+if (word_glyphs < 16 || name_places < 30 || before_places < 3) { console.log(`dazzle-origins: FAIL ${word_glyphs} lines that end in a word with the stylesheet's character behind it, ${name_places} lines that end behind a character a name may be broken behind, ${before_places} before one`); process.exit(1); }
 if (no_room !== 1) { console.log(`dazzle-origins: FAIL ${no_room} paragraphs without content say that their line has no room on their page`); process.exit(1); }
 if (ends_marked === 0) { console.log('dazzle-origins: FAIL nothing is marked at the end of a page sequence'); process.exit(1); }
 if (said_empty === 0 || like_seen === 0) { console.log(`dazzle-origins: FAIL ${said_empty} marks of paragraphs that set nothing say how they would set their text, ${like_seen} of them beside a line of a paragraph like them`); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${wrap_glyphs} lines of a listing that were broken with the stylesheet's character at their end, no character of the document, and ${wrap_indents} lines indented behind one that was broken; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${wrap_glyphs} lines of a listing that were broken with the stylesheet's character at their end, no character of the document, and ${wrap_indents} lines indented behind one that was broken; ${word_glyphs} lines that end in a word parted for its width with the stylesheet's character at their end, ${name_places} that end behind a character a name may be broken behind and ${before_places} before one, with nothing put in; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);

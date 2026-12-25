@@ -154,7 +154,8 @@ leaves a page the table has its own lines as at any other break, under
 the part and over the head set again. A word that is wider
 than its line, with nothing before it the line could end at, is parted
 where the line ends (the standard leaves that to the formatter; it ran over
-the edge of its column into the next cell).
+the edge of its column into the next cell); what says so at the end of
+that line is `word-wrap-char:`, below.
 
 A line kept as it is and broken where it is too long (`lines: 'asis-wrap`)
 says so: the line that goes on begins `asis-wrap-indent:` in from the start
@@ -168,6 +169,71 @@ of the stylesheet's, a run of no element.
 (element programlisting
   (make paragraph lines: 'asis-wrap font-family-name: "Courier"
     asis-wrap-indent: 12pt asis-wrap-char: #\\
+    (process-children)))
+```
+
+A long name in running text -- a path, an option, an identifier, the name
+of a parameter -- is broken where a reader takes it for broken.
+`break-after-chars:` names the characters a line may end behind in a word
+of the text it is said of (`"-_/.:"`): the character stays on the upper
+line and nothing is put in -- a hyphen put into a name would be read as one
+of its characters. It is said for a stretch of text, the names a stylesheet
+sets in its typewriter face, and not for the sentences of a paragraph,
+which have a full stop in "e.g." and a colon in a time of day. The
+characters are taken run by run, and a run has one place: behind it
+(`std::` and `vector`, `https://` and `example.org`, never between the two
+colons) -- or before its last character where that is another than the one
+before it, and so begins what follows (`/usr/local/` and `.config`, `key:`
+and `-default`). A run has its place only between a letter or digit before
+it and one behind it: `--dictionary` is not left as its two hyphens, `-t`
+is whole, the point of `\.dazy` and the hyphen of `->` are no places. As
+many letters or digits of the word stand before a place as
+`hyphenation-remain-char-count:` says and behind it as
+`hyphenation-push-char-count:` (2 each: `e.g.` stays whole), and a place is
+not between two digits (`0.2.38`, `12:30`). Such a place is to the line
+what the hyphen between the letters of a compound word is, a blank that
+takes no room: the line
+ends at the last place it holds, also where a blank stands earlier in it,
+and a justified line is not widened there. A name of which a part is set
+otherwise (`docbook/` and a name in italics behind it) has a place where
+the two meet, and the letters before it count for the places behind; what
+stands behind a place counts as far as its own text holds the word. A text
+with `break-after-chars:` is not parted by the patterns of `hyphenate?:`
+-- without it a name in a paragraph that is hyphenated is (`harbour-`,
+`master_lighthouse`). `break-before-chars:` names characters a line may
+end BEFORE, under the same conditions: those that would be read as
+something else at the end of a line, the point of `book.xml` as the end of
+a sentence -- `book` and `.xml`, `editor` and `.shows(name)`. The two kinds
+make one run, and its place is before the first character of the second
+kind in it (`first` and `...second`).
+
+Only where no such place serves is a word parted where the line ends, and
+the line says so: `word-wrap-char:` is the character at the end of a line
+that ends IN a word -- at no blank, no hyphen, no place of a name --, set
+as the text it ends is, with room left for it, so that a name is seen to go
+on and not to end there. `#f`, the initial value: no character, as before.
+It is the text's characteristic, said for the names alone or for a whole
+paragraph. With `--origins` the character is a text of the stylesheet's, a
+run of no element. All three are characteristics of this engine, which a
+stylesheet declares; `-t pdf` and `-t canvas` set them, the other backends
+take them and make nothing of them. (The standard's own way to say where a
+line may end, `break-before-priority:` and `break-after-priority:`, is of
+ONE character flow object and not inherited: a stylesheet would make every
+character of a name itself, from a string, and the text on the page would
+no longer be the document's -- and `add-char-properties` says it of a
+character wherever it stands, in every sentence. The original writes the
+two numbers into its FOT and for TeX and breaks no line by them.)
+
+```scheme
+(declare-characteristic break-after-chars
+  "UNREGISTERED::Dazzle//Characteristic::break-after-chars" "")
+(declare-characteristic break-before-chars
+  "UNREGISTERED::Dazzle//Characteristic::break-before-chars" "")
+(declare-characteristic word-wrap-char
+  "UNREGISTERED::Dazzle//Characteristic::word-wrap-char" #f)
+(element filename
+  (make sequence font-family-name: "Courier"
+    break-after-chars: "-_/:" break-before-chars: "." word-wrap-char: #\U-00AC
     (process-children)))
 ```
 
@@ -201,7 +267,12 @@ What a simple page sequence holds is set in columns with `page-n-columns:`,
 too): so many columns of one width across the body of the page, the last
 page's as high as each other with the third; headers, footers and footnotes
 across the page. A display group in columns of its own, under a heading
-that goes across them, is `column-set:` with `balance-columns?:`.
+that goes across them, is `column-set:` with `balance-columns?:`. Columns
+that are balanced end at a height at which everything that stays together
+does: a heading that stays with the next is not left at the head of the
+first column with its entries in the second, a block that stays whole is
+not parted for the balance -- the columns end at the next height that
+keeps both together, or as they do without the balance where there is none.
 
 ```scheme
 (element index
@@ -243,7 +314,16 @@ Not here: `lines: 'asis-truncate` (its lines are set as those of `'asis`,
 over the edge, and `asis-truncate-char:` is not drawn); patterns of any
 language (the suite has a handful of its own,
 of no language); a word parted across two elements (the part of a word
-that is set otherwise, an emphasis in it, is parted by itself); a word
+that is set otherwise, an emphasis in it, is parted by itself, and a line
+that ends between the two has `word-wrap-char:` where that is no place of
+a name); places of `break-after-chars:` and `break-before-chars:` in lines
+kept as they are (a listing is broken at its blanks and where the line
+ends); a place between two letters (before the capital letter in
+`anIdentifierLikeThis`); a name moved to the next line whole
+rather than broken at its first place where that would leave the line
+before it full enough (a place is taken as a blank is); the balance asked
+of what is kept with a row of a table (a table in columns that are
+balanced); a word
 that is spelled otherwise where it is parted; a row that cells span
 together with others, set in parts
 (it is set whole, over the foot of the page where it is higher), and in a

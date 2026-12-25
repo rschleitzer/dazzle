@@ -431,7 +431,10 @@ help = await c.request('textDocument/signatureHelp', c.at(traps, ...place(text[t
 check('... and its arguments', help && help.signatures[0].label === '(debug argument1)', help);
 result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::Dazzle//Characteristic::letter-spacing"', 15)));
 check('in a declare-characteristic: the identifiers of the characteristics, each as the whole text of the string',
-  result.items.length === 39 && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::page-number-once?' && /read under -t pdf/.test(i.detail))
+  result.items.length === 42 && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::page-number-once?' && /read under -t pdf/.test(i.detail))
+    && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::break-after-chars' && /a string, read under -t pdf/.test(i.detail))
+    && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::break-before-chars' && /a string, read under -t pdf/.test(i.detail))
+    && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::word-wrap-char' && /a character, or #f, read under -t pdf/.test(i.detail))
     && result.items.some(i => i.label === 'UNREGISTERED::Dazzle//Characteristic::footnote-separator-length' && /a length, read under -t pdf/.test(i.detail)
     && i.textEdit.newText === i.label && i.textEdit.range.start.character === 40 && i.textEdit.range.end.character === 92), result.items.slice(0, 2));
 result = await c.request('textDocument/completion', c.at(traps, ...place(text[traps], '"UNREGISTERED::James Clark//Flow Object Class::element"', 1)));

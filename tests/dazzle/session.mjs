@@ -112,7 +112,7 @@ const whole = (head, pages) => head.replace('"version":2', '"version":1').replac
 
 // ---- the pages apart are the pages ----
 const GROUPS = [
-  { fonts: '', documents: ['book', 'goto', 'footnotes', 'keeps', 'boxes', 'tables', 'numbers', 'wraps'] },
+  { fonts: '', documents: ['book', 'goto', 'footnotes', 'keeps', 'boxes', 'tables', 'numbers', 'wraps', 'names', 'balance'] },
   { fonts: 'fonts', documents: ['fonts', 'kern', 'svg'] },
   { fonts: 'mathfonts', documents: ['math'] },
 ];
