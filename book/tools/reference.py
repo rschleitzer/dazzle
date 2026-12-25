@@ -198,7 +198,7 @@ def under(e):
     return ', '.join(BACKENDS[x] for x in b)
 
 KINDS = {0: 'A truth value', 1: 'A length', 2: 'A length, or a length with a share of the available space',
-         3: 'A symbol', 4: 'A string', 5: 'A number'}
+         3: 'A symbol', 4: 'A string', 5: 'A number', 21: 'A character, or <literal>#f</literal> for none'}
 
 def external_table():
     rows = []
