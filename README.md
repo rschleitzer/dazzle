@@ -116,7 +116,11 @@ table stays with the first row of its body. What stays with the next
 stays with as much of it as a page begins with: with the first lines of a
 paragraph that `orphan-count:` keeps together, and with the first part of
 a row that is set in parts -- at least one of its lines stands under it,
-or it goes on to the next page with that part. And the block that brought
+or it goes on to the next page with that part. What stays with the block
+before it stays with as much of that as a page ends with: with the last
+lines of a paragraph that `widow-count:` keeps together -- the paragraph
+is parted before them like any other, and goes along whole only where it
+has too few lines to be parted. And the block that brought
 along what stays with it is not at the head of its page: the space before
 it is the space the two have between them in the middle of a page (a
 conditional space is dropped only before what stands first). Before a

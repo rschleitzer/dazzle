@@ -14,6 +14,11 @@
 ;; of which four lines at least stay together at either end; and a heading
 ;; before a row that a page holds and the rest of this one does not, a
 ;; listing higher than half a page: it goes on with the row.
+;; And what stays with what is before it under a paragraph: a caption has
+;; the last lines of the paragraph above it, as many as widow-count keeps
+;; together, and the paragraph is parted before them -- all of it goes
+;; along only where it has too few lines to be parted --, and a mark a
+;; point high behind the last paragraph leaves that parted where it stands.
 (element doc
   (make simple-page-sequence
     page-width: 100mm page-height: 80mm
@@ -30,6 +35,11 @@
 (element pre (make paragraph lines: 'asis font-family-name: "Courier" keep: 'page (process-children)))
 (element fig (make paragraph quadding: 'center (process-children)))
 (element cap (make paragraph font-posture: 'italic keep-with-previous?: #t (process-children)))
+;; a paragraph of lines as they are, and a mark a point high that stays
+;; with what is before it
+(element v (make paragraph lines: 'asis (process-children)))
+(element end (make paragraph line-spacing: 1pt font-size: 1pt keep-with-previous?: #t
+  (make rule orientation: 'escapement length: 0pt line-thickness: 0pt)))
 ;; a group that stays with what follows it, one that stays whole, and one
 ;; that says nothing
 (element g (make display-group keep-with-next?: #t (process-children)))

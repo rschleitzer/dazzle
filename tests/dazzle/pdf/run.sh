@@ -78,7 +78,8 @@
 # listing that stays whole, with a second heading and their paragraph; the
 # head of a table with the first row of its body; a listing on one page
 # where a page holds it, and broken where it stands where none does; a
-# caption that stays with the figure before it (keep-with-previous?); the
+# caption that stays with the figure before it (keep-with-previous?) and
+# one with the last lines of a paragraph, which is parted before them; the
 # last paragraph of a group that stays with what follows; a group and a
 # paragraph that stay whole (keep:); and what stays with the next before
 # something that is parted or moved -- a row no page holds (a listing with
