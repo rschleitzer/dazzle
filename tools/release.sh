@@ -225,16 +225,19 @@ train() { # the three runs with the engine $1
   fi
 }
 # onsgmls: the documents the runs above read, each to its ESIS (kept, for the
-# check in step 5). The specification is the large one -- a DocBook book with
-# its DTD and every chapter an entity.
+# check in step 5). The books are the large one -- a DocBook set with its
+# DTD and every chapter an entity.
 parse_all() { # the parses with the program $1, their output into the directory $2
   mkdir -p "$2"
   ( cd "$TRAIN" && for d in scaly.sgm tests/expressions.sgm tests/definitions.sgm tests/choose.sgm tests/controlflow.sgm; do
       "$1" "$d" > "$2/$(basename "$d").esis" 2> "$2/$(basename "$d").err" || exit 1
       "$1" -s "$d" > /dev/null 2>&1 || exit 1
     done ) || return 1
-  ( cd "$TRAIN/docs" && SP_ENCODING=utf-8 "$1" scaly-spec.xml > "$2/scaly-spec.esis" 2> "$2/scaly-spec.err" \
-      && SP_ENCODING=utf-8 "$1" -s scaly-spec.xml > /dev/null 2>&1 ) || return 1
+  # (the set of three handbooks, scaly-book.xml, in a state that has it; the
+  # language book alone, scaly-spec.xml, in a state before)
+  ( cd "$TRAIN/docs" && spec=scaly-book; [ -f "$spec.xml" ] || spec=scaly-spec
+    SP_ENCODING=utf-8 "$1" "$spec.xml" > "$2/$spec.esis" 2> "$2/$spec.err" \
+      && SP_ENCODING=utf-8 "$1" -s "$spec.xml" > /dev/null 2>&1 ) || return 1
 }
 if [ -n "$BORROWED" ]; then
   echo "release: the profiles of $(sed -n 's/^system //p' "$BORROWED/trained") -- nothing is trained here"
