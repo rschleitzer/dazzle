@@ -37,7 +37,7 @@ export const purchaseOrderDefaults: Partial<PurchaseOrder> = {
 export interface Article {
   id: number;
   title: string;
-  /** The group of the catalogue the article is listed in. */
+  /** The group of the catalog the article is listed in. */
   group?: string;
   priceCents: number;
 }

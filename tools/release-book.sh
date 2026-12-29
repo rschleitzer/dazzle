@@ -1,53 +1,75 @@
 #!/usr/bin/env bash
-# tools/release-book.sh — The dazzle Book as a PDF, set by the engine from
-# the repository alone.
+# tools/release-book.sh — The dazzle Book as a release hands it out: its
+# three books, a PDF each, set by the engine from the repository alone.
 #
 #   tools/release-book.sh [outdir]         # default dist/
 #
 # What it needs: dazzle, on the PATH or named by $DAZZLE -- in a release the
-# program that was just built, so setting the book is one more check of it.
+# program that was just built, so setting the books is one more check of
+# it --, and python3 for the checks of the chapters.
 #
-# What it makes: dazzle-book-<day>-<commit>.pdf, with a checksum beside it.
-# The PDF holds the fonts of the machine it was set on, and the script says
-# which: the book's stylesheets ask for Times New Roman, Helvetica and
-# Courier New, and where those are not, the engine takes the Liberation
-# fonts, which have their widths. A release sets it on Linux, in those.
+# What it makes, each with a checksum beside it:
+#   dazzle-<day>-<commit>-install.pdf     Installation
+#   dazzle-<day>-<commit>-user.pdf        the User's Guide
+#   dazzle-<day>-<commit>-developer.pdf   the Developer's Guide
+# The books are those of the set book/dazzle-book.xml, and they are set by
+# book/tools/set.sh, the one script that sets them for whoever wants them
+# (a site, a release): this one checks, names the files after the release
+# and writes the checksums. A book the set has and the list below has not
+# stops the script: it would hang on no release.
 #
-# Checked: the engine ends with 0 and says no error, and the PDF has at
-# least the pages it had when this was written.
+# A PDF holds the fonts of the machine it was set on, and the script says
+# which: the books' stylesheets ask for Times New Roman, Helvetica and Courier
+# New, and where those are not, the engine takes the Liberation fonts,
+# which have their widths. A release sets them on Linux, in those.
+#   RELEASE_BOOK_FONTS   a pattern (grep -E) one of the fonts each book is
+#                        set in must match, "Liberation": a machine whose
+#                        fonts did not come stops here instead of handing
+#                        out books in the fourteen standard ones
+#
+# Checked: the chapters are what their templates give and the checks beside
+# them hold (book/tools/build.py --check); the engine ends with 0 and says
+# no error of any book; each PDF is one and has at least the pages asked of
+# it below -- numbers to raise with the books, not measures of them.
 set -eu
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 OUT="${1:-dist}"
 case "$OUT" in /*) ;; *) OUT="$ROOT/$OUT" ;; esac
+fail() { echo "release-book: FAIL — $*"; exit 1; }
 DAZZLE="${DAZZLE:-$(command -v dazzle || true)}"
-[ -n "$DAZZLE" ] && [ -x "$DAZZLE" ] || { echo "release-book: FAIL — no dazzle on the PATH (or \$DAZZLE)"; exit 1; }
+[ -n "$DAZZLE" ] && [ -x "$DAZZLE" ] || fail "no dazzle on the PATH (or \$DAZZLE)"
 case "$DAZZLE" in /*) ;; *) DAZZLE="$ROOT/$DAZZLE" ;; esac
+command -v python3 > /dev/null 2>&1 || fail "no python3, which holds the chapters against their templates"
 DAY="${RELEASE_DAY:-$(git log -1 --format=%cd --date=format:%Y-%m-%d)}"
 COMMIT="${RELEASE_COMMIT:-$(git rev-parse --short=7 HEAD)}"
-NAME="dazzle-book-$DAY-$COMMIT.pdf"
-PAGES_AT_LEAST=400
+STAMP="$DAY-$COMMIT"
+# the books of the set, by what the xml:id of each has behind "book-", and
+# the fewest pages each has (tools/release-publish.sh has the same names)
+BOOKS="install user developer"
+pages_at_least() { case "$1" in install) echo 15 ;; user) echo 400 ;; developer) echo 100 ;; esac; }
 
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
-mkdir -p "$OUT"
-echo "release-book: $NAME, set by $("$DAZZLE" -v < /dev/null 2>&1 | head -1 | sed 's/.*:I: //')"
-( cd book && SP_ENCODING=utf-8 "$DAZZLE" -t pdf -o "$W/$NAME" -d style/dazzle-book.dsl docbook/xml.dcl dazzle-book.xml ) > "$W/book.log" 2>&1 \
-  || { tail -12 "$W/book.log"; echo "release-book: FAIL — the engine did not set the book"; exit 1; }
-if grep -q ':E: ' "$W/book.log"; then
-  grep ':E: ' "$W/book.log" | head -12
-  echo "release-book: FAIL — the engine says errors of the book"; exit 1
-fi
-[ "$(head -c 5 "$W/$NAME")" = "%PDF-" ] || { echo "release-book: FAIL — what was written is no PDF"; exit 1; }
-# the pages: the objects of that type (the page tree's own is /Pages)
-pages="$(LC_ALL=C grep -a -o '/Type */Page[^s]' "$W/$NAME" | wc -l | tr -d ' ')"
-[ "$pages" -ge "$PAGES_AT_LEAST" ] || { echo "release-book: FAIL — $pages pages, and it had more than $PAGES_AT_LEAST"; exit 1; }
-[ -s "$W/book.log" ] && { echo "release-book: the engine said:"; head -5 "$W/book.log" | sed 's/^/  /'; }
-# the fonts it is set in: those of this machine, embedded (the name of each
-# behind the six letters of its subset)
-fonts="$(LC_ALL=C grep -a -o '/BaseFont */[A-Za-z0-9+_-]*' "$W/$NAME" | sed 's|^/BaseFont */||; s|^[A-Z]\{6\}+||' | sort -u | tr '\n' ' ')"
-echo "release-book: set in ${fonts:-fonts the file does not name in the clear}"
-cp "$W/$NAME" "$OUT/$NAME"
-( cd "$OUT" && { command -v sha256sum > /dev/null 2>&1 && sha256sum "$NAME" || shasum -a 256 "$NAME"; } \
-    | sed 's/^\([0-9a-f]*\) \*/\1  /' > "$NAME.sha256" )
-echo "release-book: OK -> $OUT/$NAME ($pages pages, $(du -h "$OUT/$NAME" | cut -f1))"
+mkdir -p "$OUT" "$W/books"
+echo "release-book: The dazzle Book of $STAMP, set by $("$DAZZLE" -v < /dev/null 2>&1 | head -1 | sed 's/.*:I: //')"
+python3 -I book/tools/build.py --check > "$W/check.log" 2>&1 \
+  || { grep -v 'as its template gives it' "$W/check.log" | head -12; fail "the books are not what their templates and their checks say (python3 book/tools/build.py --check)"; }
+DAZZLE="$DAZZLE" SET_FONTS="${RELEASE_BOOK_FONTS:-}" sh book/tools/set.sh pdf "$W/books" > "$W/books.log" 2>&1 \
+  || { tail -14 "$W/books.log"; fail "the books are not set"; }
+sed 's/^set: /  /' "$W/books.log"
+for book in $BOOKS; do
+  [ -f "$W/books/dazzle-$book.pdf" ] || fail "the set has no book \"$book\": book/tools/set.sh wrote no dazzle-$book.pdf"
+  NAME="dazzle-$STAMP-$book.pdf"
+  # the pages: the objects of that type (the page tree's own is /Pages)
+  pages="$(LC_ALL=C grep -a -o '/Type */Page[^s]' "$W/books/dazzle-$book.pdf" | wc -l | tr -d ' ')"
+  [ "$pages" -ge "$(pages_at_least "$book")" ] || fail "$NAME has $pages pages, and it had more than $(pages_at_least "$book")"
+  cp "$W/books/dazzle-$book.pdf" "$OUT/$NAME"
+  ( cd "$OUT" && { command -v sha256sum > /dev/null 2>&1 && sha256sum "$NAME" || shasum -a 256 "$NAME"; } \
+      | sed 's/^\([0-9a-f]*\) \*/\1  /' > "$NAME.sha256" )
+  echo "release-book: OK -> $OUT/$NAME ($pages pages, $(du -h "$OUT/$NAME" | cut -f1))"
+done
+# (a book the set has and this list has not would hang on no release)
+for one in "$W/books"/dazzle-*.pdf; do
+  case " $BOOKS " in *" $(basename "$one" .pdf | sed 's/^dazzle-//') "*) ;; *) fail "the set has a book this script does not lay out: $(basename "$one") (BOOKS here and in tools/release-publish.sh)" ;; esac
+done

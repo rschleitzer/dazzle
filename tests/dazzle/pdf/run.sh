@@ -163,6 +163,12 @@
 # stays and the columns go on; before columns that are balanced; a
 # heading of two lines; two headings one under the other.
 #
+# ports: content that reaches the builder through a port -- the head row
+# of a table, recorded while the rows are processed -- is set as the same
+# content in the body: a rule with line-dash: is dashed, a broken line of
+# a listing ends in asis-wrap-char:. What a characteristic says as an
+# object is in the record (InheritedC.copy_for_save).
+#
 # oracle/: XML documents with their stylesheets, one per part of the
 # layout that was carried over from Dazzle.Pdf (github.com/rschleitzer/
 # dazzle-net) -- each set with -t canvas and no font files, its page
@@ -298,6 +304,17 @@ run_case balance
 run_case room
 run_case bound "" patterns
 run_case heads
+# Through a port (the head row of a table is recorded and played back):
+# what a characteristic says as an object is in the record. The head and
+# the body of ports.sgml make the same cell -- two rules with the same
+# dashes, and the broken lines of both end in the stylesheet's character.
+run_case ports
+dashed=$(LC_ALL=C grep -o '"line",[^]]*,\[3000,2000\],0\]' "$WORK/ports.out.json" | wc -l)
+signs=$(LC_ALL=C grep -o '"+",\[' "$WORK/ports.out.json" | wc -l)
+if [ "$dashed" -ne 2 ] || [ "$signs" -ne 6 ]; then
+  echo "dazzle-pdf: FAIL ports ($dashed dashed rules of 2, $signs broken lines with the character at their end of 6: a characteristic read as an object is lost through a port)"
+  exit 1
+fi
 
 # the documents held against Dazzle.Pdf, read after the SGML declaration of
 # XML as onsgmls reads one

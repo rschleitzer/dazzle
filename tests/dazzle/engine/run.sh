@@ -278,6 +278,12 @@ run_case diag3  diagdoc.sgml diag3.experr
 run_case diag3b diagdoc.sgml diag3b.experr
 run_case diag3c diagdoc.sgml diag3c.experr
 run_case diag4  diagdoc.sgml diag4.experr
+# diag4b: the same guard where the node is aimed at by its ID
+# (process-element-with-id, a sosofo of one node). The reference guards node
+# lists alone and ends here with a memory fault and no message; this engine
+# says the loop and goes on -- its own answer, pinned here, since the
+# reference has none.
+run_case diag4b diagdoc.sgml diag4b.experr
 run_case diag5  diagdoc.sgml diag5.experr
 run_case diag5b diagdoc.sgml diag5b.experr
 run_case diag6  diagdoc.sgml diag6.experr

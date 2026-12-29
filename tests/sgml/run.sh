@@ -14,7 +14,12 @@
 #
 # Usage:
 #   tests/sgml/run.sh [binary]          replay (default binary: onsgmls)
-#   tests/sgml/run.sh --bless [binary]  regenerate goldens from binary (onsgmls)
+#   tests/sgml/run.sh --bless [binary]  regenerate goldens from binary (onsgmls),
+#                                       which must be the original's: the port's
+#                                       own program is refused
+#   tests/sgml/run.sh --bless-own <binary>  regenerate the goldens of the
+#                                       entries that say OWN=1 from the port's
+#                                       program, and no other
 #   tests/sgml/run.sh --filter <glob>   only entries whose name matches
 #
 # Two-tier corpus (see README.md):
@@ -42,6 +47,11 @@
 #   EXTRA_ARGS="..."      extra args before DOC (e.g. a leading xml.dcl, -c catalog)
 #   RAST=1                run with -t <tmpfile> and compare it against the
 #                         entry's expected.rast golden (the -t RAST axis)
+#   OWN=1                 the expected result is the PORT's own, on purpose
+#                         (the comment above it says why): --bless leaves the
+#                         entry as it is, --bless-own <the port's program>
+#                         records it, and a run against the original does
+#                         not compare it
 
 # ★The loop is tests/sgml/run.py since 2026-10-03: this file is its entry
 # point, same arguments, same output, same exit codes (plus --jobs <n>). The

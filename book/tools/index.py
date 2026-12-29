@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """index.py -- the index terms of the chapters.
 
-The index of the book is made by the stylesheet from the index terms of the
-document, and the index terms are laid into the chapters here, when build.py
-makes them from their templates -- none is written by hand in a template.
-What the index has is said in src/index.txt, and by the engine:
+The index of a book is made by the stylesheet from the index terms of that
+book, and the index terms are laid into the chapters here, when build.py
+makes them from their templates -- none is written by hand in a template
+of Installation or of the User's Guide. (The chapters of the Developer's
+Guide, dev-*.xml, are written with their terms in them, and a template of
+one keeps them as they stand.) The document is a set of books, and each
+book has an index of its own: a term stands in the book its section is
+in, and a word that only refers to another says which books it is for.
+What an index has is said in src/index.txt, and by the engine:
 
 - every form, procedure, flow object class and characteristic the engine
   says its language has is ONE line of the index, with its row in the
@@ -20,7 +25,8 @@ What the index has is said in src/index.txt, and by the engine:
   range) and the paragraphs it names ([paragraph]);
 - a term a chapter introduces (firstterm) is the place to read first of
   what src/index.txt files it under;
-- a word that only refers to another ([see]).
+- a word that only refers to another ([see]), in the first chapter of
+  each book it is for.
 
 A name of the language is set in the index as the text sets it (literal,
 option), so that a name is told from a notion at a glance; a name that is
@@ -28,15 +34,65 @@ one plain word says what it is behind it -- "if (form)", "table (flow object
 class)" --, and so do the two names that are two things, element and id.
 
 Run by itself this file holds src/index.txt against the templates, and the
-chapters as they lie against what an index is to be: it says a section or a
-name the table has and no chapter, a text filed with two kinds of markup,
-a range that does not end, and counts what a reader would trip over.
+chapters as they lie against what an index is to be, each book of the set
+by itself: it says a section or a name the table has and no chapter, a text
+filed with two kinds of markup, a range that does not end, and counts what
+a reader would trip over -- with the book before each line, and a line of
+numbers for each book at the end. `index.py <book> ...` (install, user,
+developer) measures those books alone.
+
+A set in another language has a table of its own, src/<language>/index.txt,
+and build.py lays the terms of a chapter <language>/<name> from that one:
+an index is made anew in each language, not translated.
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reference
 
 S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SET = 'dazzle-book.xml'
+
+# The table that is read: src/index.txt, or that of another language.
+LANGUAGE = ''
+def use(language):
+    """The table of a language ('' or 'en': the English one) from here on."""
+    global LANGUAGE, _loaded, _kinds
+    language = '' if language == 'en' else language
+    if language != LANGUAGE:
+        LANGUAGE, _loaded, _kinds = language, None, None
+
+def table():
+    return os.path.join('src', LANGUAGE, 'index.txt') if LANGUAGE else os.path.join('src', 'index.txt')
+
+_books = None
+def books():
+    """The books of the set, in its order: [(name, [chapters])] -- a book
+    by its xml:id without the "book-", its chapters by their entities."""
+    global _books
+    if _books is None:
+        text = re.sub(r'<!--.*?-->', '', open(os.path.join(S, SET), encoding='utf-8').read(), flags=re.S)
+        _books = [(m.group(1), re.findall(r'&([\w.-]+);', m.group(2)))
+                  for m in re.finditer(r'<book\b[^>]*\bxml:id="book-([\w.-]+)"[^>]*>(.*?)</book>', text, re.S)]
+        if not _books: raise SystemExit(f'{SET}: no book with an xml:id that begins with book-')
+    return _books
+
+def book_of(chapter):
+    """The book a chapter is in, or None."""
+    for name, chapters in books():
+        if chapter in chapters: return name
+    return None
+
+# The book a word of [see] is for where its line names none.
+SEES_IN = 'user'
+
+# The books whose index terms are written in their chapters, by whoever
+# writes a chapter. Two measures are not taken of them. A term that has one
+# place and says it is the one to read first: whether another chapter
+# names the thing too is not for the writer of one chapter to know, and
+# the mark is right again the day another does. And a primary with more
+# than seven secondaries: "tests" has one for every piece that has tests,
+# and that is the line a reader of such a book looks for.
+BY_HAND = ('developer',)
 
 def esc(t):
     return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
@@ -134,14 +190,15 @@ def flagged(word):
 
 _loaded = None
 def load():
-    """src/index.txt: (names, first, sections, places, paragraphs, sees).
+    """The table: (names, first, sections, places, paragraphs, sees).
     names: name -> what it is, or None;
     sections: id -> [(term, read first, range)]; places: id -> [(name,
-    kind, read first)]; paragraphs: id -> [(term, read first, words)]"""
+    kind, read first)]; paragraphs: id -> [(term, read first, words)]; sees:
+    [(word, what it refers to, the books it is for)]"""
     global _loaded
     if _loaded: return _loaded
     names, first, sections, places, paragraphs, sees, kind = {}, {}, {}, {}, {}, [], None
-    for line in open(os.path.join(S, 'src', 'index.txt')):
+    for line in open(os.path.join(S, table()), encoding='utf-8'):
         line = line.rstrip('\n')
         if not line or line == '#' or line.startswith('# '): continue
         m = re.fullmatch(r'\[(\w+)\]', line)
@@ -162,8 +219,12 @@ def load():
         elif kind == 'paragraph':
             sid, read_first, ranged = flagged(fields[1])
             paragraphs.setdefault(sid, []).append((fields[0], read_first, ' '.join(fields[2].split())))
-        elif kind == 'see': sees.append((fields[0], fields[1]))
-        else: raise SystemExit(f'src/index.txt: no kind for {line}')
+        elif kind == 'see':
+            sees.append((fields[0], fields[1], fields[2].split() if len(fields) > 2 else [SEES_IN]))
+            for book in sees[-1][2]:
+                if book not in [name for name, chapters in books()]:
+                    raise SystemExit(f'{table()}: [see] {fields[0]}: the set has no book {book}')
+        else: raise SystemExit(f'{table()}: no kind for {line}')
     _loaded = (names, first, sections, places, paragraphs, sees)
     return _loaded
 
@@ -192,7 +253,7 @@ def options():
     term."""
     global _options
     if _options is None:
-        chapter = open(os.path.join(S, 'src', 'command-line.xml')).read()
+        chapter = open(os.path.join(S, 'src', 'command-line.xml'), encoding='utf-8').read()
         _options = {option_word(x) for x in re.findall(r'<option>([^<]+)</option>', chapter)} | {'--knowledge'}
         _options.discard(None)
     return _options
@@ -224,8 +285,14 @@ def plain(xml):
 
 SEEN = {'sections': set(), 'first': set()}
 
-def indexed(chapter, t, sees_here=False):
-    """The chapter with its index terms."""
+def first_chapters(templates):
+    """book -> the first of its chapters that has a template: where the
+    words that only refer to another are laid."""
+    return {book: next((c for c in chapters if c in templates), None) for book, chapters in books()}
+
+def indexed(chapter, t, sees_here=None):
+    """The chapter with its index terms; sees_here: the book whose words
+    that only refer to another are laid into this chapter, or None."""
     names, first, sections, places, paragraphs, sees = load()
     tokens = list(TOKEN.finditer(t))
 
@@ -327,11 +394,12 @@ def indexed(chapter, t, sees_here=False):
                 titled.append(optioned(name, not elsewhere) if x.group(1) == 'option' else named(name, None, not elsewhere))
         elif m.group('para') and m.group('block') != 'term':
             if sees_here:
-                for a, b in sees:
+                for a, b, where in sees:
+                    if sees_here not in where: continue
                     pa, pb = parts(a)
                     second = f'<secondary>{shown(pb)}</secondary>' if pb else ''
                     out.append(f'<indexterm><primary>{shown(pa)}</primary>{second}<see>{shown(b)}</see></indexterm>')
-                sees_here = False
+                sees_here = None
             out.extend(titled); titled = []
         elif m.group('first'):
             text = ' '.join(m.group('ftext').split())
@@ -348,76 +416,99 @@ def indexed(chapter, t, sees_here=False):
 
 TERM = re.compile(r'<indexterm\b([^>]*?)(?:/>|>(.*?)</indexterm>)', re.S)
 
-def check():
+def check(asked=()):
     import glob, collections
+    use('')
     names, first, sections, places, paragraphs, sees = load()
     bad = []
-    ids, terms = set(), set()
+    ids, terms, where = set(), set(), {}
     for f in glob.glob(os.path.join(S, 'src', '*.xml')):
-        text = open(f).read()
+        text = open(f, encoding='utf-8').read()
+        chapter = os.path.basename(f)[:-4]
+        if book_of(chapter) is None: bad.append(f'src/{chapter}.xml is the template of no chapter of the set')
+        for i in re.findall(r'xml:id="([^"]+)"', text): where[i] = chapter
         ids |= set(re.findall(r'xml:id="([^"]+)"', text))
         terms |= {' '.join(x.split()) for x in re.findall(r'<firstterm>([^<]+)</firstterm>', text)}
-    for kind, table in (('section', sections), ('place', places), ('paragraph', paragraphs)):
-        bad += [f'[{kind}] {s} is in no chapter' for s in table if s not in ids]
+    for kind, entries in (('section', sections), ('place', places), ('paragraph', paragraphs)):
+        bad += [f'[{kind}] {s} is in no chapter' for s in entries if s not in ids]
     bad += [f'[firstterm] {k} is in no chapter' for k in first if k.split(':')[-1] not in terms]
     for sid, ps in places.items():
         for name, kind, read_first in ps:
             if option_word(name) == name:
                 if name not in options(): bad.append(f'[place] {name} is no option of the chapter on the command line')
             elif name not in kinds(): bad.append(f'[place] the engine has no {name}')
-    for name in sorted({p[0:2] for ps in places.values() for p in ps}):
-        n = sum(1 for ps in places.values() for p in ps if p[0:2] == name and p[2])
-        if n > 1: bad.append(f'[place] {name[0]} is read first at {n} places')
-
-    # the chapters as they lie: what a line of the index is made of
-    lines = collections.defaultdict(lambda: {'places': 0, 'first': 0, 'see': 0})
-    markup = collections.defaultdict(set)
-    opened, closed = set(), set()
-    def text_of(xml): return re.sub(r'<[^>]+>', '', xml)
-    for f in sorted(glob.glob(os.path.join(S, 'chapters', '*.xml'))):
-        for m in TERM.finditer(open(f).read()):
-            attributes, body = m.group(1), m.group(2) or ''
-            if 'endofrange' in attributes:
-                closed.add(re.search(r'startref="([^"]+)"', attributes).group(1)); continue
-            i = re.search(r'xml:id="([^"]+)"', attributes)
-            if i: opened.add(i.group(1))
-            key = []
-            for part in ('primary', 'secondary'):
-                p = re.search(rf'<{part}[^>]*>(.*?)</{part}>', body, re.S)
-                key.append(text_of(p.group(1)) if p else None)
-                # the markup of a part: its tags, without the text
-                if p: markup[key[-1]].add(''.join(re.findall(r'<[^>]+>', p.group(1))))
-            line = lines[tuple(key)]
-            if '<see>' in body: line['see'] += 1; continue
-            line['places'] += 1
-            if 'preferred' in attributes: line['first'] += 1
-    bad += [f'a range that does not end: {r}' for r in sorted(opened - closed)]
-    bad += [f'{text}: filed with and without markup, or with two kinds: {sorted(how)}'
-            for text, how in sorted(markup.items()) if len(how) > 1]
-    primaries = collections.defaultdict(list)
-    for (primary, secondary), line in lines.items(): primaries[primary].append((secondary, line))
-    for primary, under in sorted(primaries.items()):
-        for secondary, line in under:
-            what = primary + (', ' + secondary if secondary else '')
-            if line['places'] > 6: bad.append(f'{what}: {line["places"]} places')
-            if line['first'] > 1: bad.append(f'{what}: read first at {line["first"]} places')
-            if line['places'] and line['see']: bad.append(f'{what}: places, and a see')
-        seconds = [s for s, line in under if s]
-        own = [line for s, line in under if not s]
-        if not seconds and own and own[0]['places'] == 1 and own[0]['first']:
-            bad.append(f'{primary}: its one place is marked as the one to read first')
-        if len(seconds) == 1: bad.append(f'{primary}: one secondary alone, {seconds[0]}')
-        if len(seconds) > 7: bad.append(f'{primary}: {len(seconds)} secondaries')
-        if seconds and own and own[0]['places'] > 1: bad.append(f'{primary}: {own[0]["places"]} places of its own beside its secondaries')
-    known = set(primaries) | {f'{p}, {s}' for p, under in primaries.items() for s, line in under if s}
-    for a, b in sees:
-        if text_of(b) not in known: bad.append(f'[see] {a}: nothing is filed under {text_of(b)}')
+    # a name is read first at one place of a book: each book has its index
+    for book, chapters in books():
+        here = {sid: ps for sid, ps in places.items() if where.get(sid) in chapters}
+        for name in sorted({p[0:2] for ps in here.values() for p in ps}):
+            n = sum(1 for ps in here.values() for p in ps if p[0:2] == name and p[2])
+            if n > 1: bad.append(f'{book}: [place] {name[0]} is read first at {n} places')
     for b in bad: print('index:', b)
-    n_lines = sum(len(under) + (0 if any(s is None for s, l in under) else 1) for under in primaries.values())
-    print(len(primaries), 'primaries,', n_lines, 'lines;',
-          sum(len(v) for v in sections.values()), 'sections,', sum(len(v) for v in places.values()), 'places of names,',
+    failed = len(bad)
+
+    # the chapters as they lie, book by book: what a line of an index is made of
+    def text_of(xml): return re.sub(r'<[^>]+>', '', xml)
+    said = []
+    for book, chapters in books():
+        if asked and book not in asked: continue
+        bad = []
+        lines = collections.defaultdict(lambda: {'places': 0, 'first': 0, 'see': 0})
+        markup = collections.defaultdict(set)
+        opened, closed, there = set(), set(), 0
+        for chapter in chapters:
+            f = os.path.join(S, 'chapters', chapter + '.xml')
+            if not os.path.exists(f): continue
+            there += 1
+            for m in TERM.finditer(re.sub(r'<!--.*?-->', '', open(f, encoding='utf-8').read(), flags=re.S)):
+                attributes, body = m.group(1), m.group(2) or ''
+                if 'endofrange' in attributes:
+                    closed.add(re.search(r'startref="([^"]+)"', attributes).group(1)); continue
+                i = re.search(r'xml:id="([^"]+)"', attributes)
+                if i: opened.add(i.group(1))
+                key = []
+                for part in ('primary', 'secondary'):
+                    p = re.search(rf'<{part}[^>]*>(.*?)</{part}>', body, re.S)
+                    key.append(' '.join(text_of(p.group(1)).split()) if p else None)
+                    # the markup of a part: its tags, without the text
+                    if p: markup[key[-1]].add(''.join(re.findall(r'<[^>]+>', p.group(1))))
+                line = lines[tuple(key)]
+                if re.search(r'<see(also)?\b', body): line['see'] += 1; continue
+                line['places'] += 1
+                if 'preferred' in attributes: line['first'] += 1
+        bad += [f'a range that does not end: {r}' for r in sorted(opened - closed)]
+        bad += [f'{text}: filed with and without markup, or with two kinds: {sorted(how)}'
+                for text, how in sorted(markup.items()) if len(how) > 1]
+        primaries = collections.defaultdict(list)
+        for (primary, secondary), line in lines.items(): primaries[primary].append((secondary, line))
+        for primary, under in sorted(primaries.items()):
+            for secondary, line in under:
+                what = primary + (', ' + secondary if secondary else '')
+                if line['places'] > 6: bad.append(f'{what}: {line["places"]} places')
+                if line['first'] > 1: bad.append(f'{what}: read first at {line["first"]} places')
+                if line['places'] and line['see']: bad.append(f'{what}: places, and a see')
+            seconds = [s for s, line in under if s]
+            own = [line for s, line in under if not s]
+            if not seconds and own and own[0]['places'] == 1 and own[0]['first'] and book not in BY_HAND:
+                bad.append(f'{primary}: its one place is marked as the one to read first')
+            if len(seconds) == 1: bad.append(f'{primary}: one secondary alone, {seconds[0]}')
+            if len(seconds) > 7 and book not in BY_HAND: bad.append(f'{primary}: {len(seconds)} secondaries')
+            if seconds and own and own[0]['places'] > 1: bad.append(f'{primary}: {own[0]["places"]} places of its own beside its secondaries')
+        known = set(primaries) | {f'{p}, {s}' for p, under in primaries.items() for s, line in under if s}
+        if there == len(chapters):
+            for a, b, for_books in sees:
+                if book in for_books and text_of(b) not in known: bad.append(f'[see] {a}: nothing is filed under {text_of(b)}')
+        for b in bad: print(f'index: {book}: {b}')
+        failed += len(bad)
+        n_lines = sum(len(under) + (0 if any(s is None for s, l in under) else 1) for under in primaries.values())
+        said.append(f'{book}: {len(primaries)} primaries, {n_lines} lines' + ('' if there == len(chapters) else f' ({len(chapters) - there} of its {len(chapters)} chapters are not there)'))
+    for line in said: print(line)
+    print('the table:', sum(len(v) for v in sections.values()), 'sections,', sum(len(v) for v in places.values()), 'places of names,',
           sum(len(v) for v in paragraphs.values()), 'paragraphs,', len(first), 'first terms,', len(sees), 'references')
-    return 1 if bad else 0
+    return 1 if failed else 0
 
 if __name__ == '__main__':
-    sys.exit(check())
+    given = sys.argv[1:]
+    if any(a not in [name for name, chapters in books()] for a in given):
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    sys.exit(check(given))

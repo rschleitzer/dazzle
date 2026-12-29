@@ -14,11 +14,15 @@
 #   INSTALL_SH  the installation script (default: install.sh of this
 #               repository)
 #
-# A directory holds the examples of one chapter:
+# A directory holds the examples of one chapter, of any of the three books
+# (the number before its name was the chapter's when the directory was made,
+# and stays):
 #
 #   name.cmd         one command line, as the book prints it; it is run by
 #                    the shell in a scratch copy of the directory, with
-#                    xml.dcl laid beside the files and dazzle on the PATH
+#                    xml.dcl laid beside the files and dazzle on the PATH.
+#                    A command that is about the books themselves finds
+#                    their directory, book/ of this tree, in DAZZLE_BOOK
 #   needs            optional: what the directory needs beyond the engine,
 #                    a word a line -- dssslls, node, python3, web (DAZZLE_WEB
 #                    and node), install (the installation script, which is
@@ -61,6 +65,7 @@ else
 fi
 export PATH="$WORK/bin:$PATH"
 export DAZZLE_WEB="${DAZZLE_WEB:-}"
+export DAZZLE_BOOK="$(cd "$HERE/.." && pwd)"
 INSTALL_SH="${INSTALL_SH:-$HERE/../../install.sh}"
 
 # met <word>: is what a directory needs there?

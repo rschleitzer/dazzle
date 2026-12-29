@@ -21,7 +21,17 @@
     left-margin: 10mm right-margin: 10mm top-margin: 10mm bottom-margin: 10mm
     font-family-name: "Helvetica" font-size: 10pt line-spacing: 13pt
     (process-children)))
-(element p (make paragraph space-after: 4pt (process-children)))
+(element p (make paragraph space-after: 4pt (process-children)
+  ;; ... and the last paragraph says the page of two such cells: the page
+  ;; of an element is known by its mark, and the cell is marked where its
+  ;; content takes the paragraph -- with the origins and without
+  (if (and (last-sibling?) (equal? (gi (parent)) "DOC"))
+      (sosofo-append (literal " Page ")
+        (with-mode pg (process-node-list (element-with-id "OWN")))
+        (literal " and ")
+        (with-mode pg (process-node-list (element-with-id "INEL"))))
+      (empty-sosofo))))
+(mode pg (element c (current-node-page-number-sosofo)))
 (element em (make sequence font-posture: 'italic (process-children)))
 (element tbl
   (make table space-after: 5pt

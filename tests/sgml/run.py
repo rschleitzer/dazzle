@@ -19,7 +19,16 @@ parallel; the output, the verdicts and the exit codes are the loop's.
 
 Usage:
   run.py [binary]                 replay (default binary: onsgmls on PATH)
-  run.py --bless [binary]         regenerate goldens from binary
+  run.py --bless [binary]         regenerate goldens from binary, which must
+                                  be the ORIGINAL's: the port's own program
+                                  is refused (status 2, nothing written).
+                                  Entries whose manifest says OWN=1 are
+                                  left as they are
+  run.py --bless-own <binary>     regenerate the goldens of the entries
+                                  whose manifest says OWN=1, and of no
+                                  other, from the PORT's program: what it
+                                  does otherwise than the original on
+                                  purpose. The original's is refused
   run.py --filter <glob>          only entries whose name matches
   run.py --jobs <n>               parallel models (default: every core)
 """
@@ -43,12 +52,14 @@ def fail_usage(msg):
 
 
 def parse_args(argv):
-    bless, filt, binary, jobs = False, "*", "", os.cpu_count() or 4
+    bless, filt, binary, jobs = "", "*", "", os.cpu_count() or 4
     i = 0
     while i < len(argv):
         a = argv[i]
         if a == "--bless":
-            bless = True
+            bless = "original"
+        elif a == "--bless-own":
+            bless = "own"
         elif a == "--filter":
             i += 1
             if i == len(argv):
@@ -102,6 +113,31 @@ def resolve_binary(binary):
         if ":" in argv0:
             argv0 = os.path.basename(argv0)
     return argv0, [argv0], path, []
+
+
+PORT_MARK = b"SCALY_POISON"
+
+
+def is_port(path, depth=0):
+    """Is this program the port's own, and not the original's? Both say
+    `"OpenSP" version "1.5.2"`, so they are told apart by what they are made
+    of: a program built with Scaly carries the name of a variable its runtime
+    reads, and the original has no reason to. A script (the front end a
+    Windows shell starts the port through) is asked for the programs it names.
+    tests/original.sh is the same check for the suites written in shell."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return False
+    if PORT_MARK in data:
+        return True
+    if data[:2] == b"#!" and depth < 2:
+        for word in re.split(rb"[=\"'\s]+", data):
+            name = word.decode(errors="replace")
+            if name and name != path and os.path.isfile(name) and is_port(name, depth + 1):
+                return True
+    return False
 
 
 MANIFEST_LINE = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=(.*)$')
@@ -161,12 +197,24 @@ def command(launch, args):
     return argv0_prefix + args, executable
 
 
-def run_entry(entry, name, tmp, bless, launch):
-    """One model -> (counts_total, ok, message or None, failed name or None)."""
+def run_entry(entry, name, tmp, bless, launch, port):
+    """One model -> (counts_total, ok, message or None, failed name or None).
+    `bless` is "" (compare), "original" or "own"; `port` says whether the
+    program is the port's own."""
     try:
         m = read_manifest(os.path.join(entry, "manifest"))
     except ValueError as e:
         return (0, 0, "  %s: %s" % (name, e), name)
+    # An entry whose manifest says OWN=1 holds what the port's program does
+    # on purpose where the original does otherwise: it is recorded from the
+    # port alone, and the original is not measured by it.
+    own = m.get("OWN") == "1"
+    if bless == "original" and own:
+        return (0, 0, "  kept %s (the port's own: recorded with --bless-own)" % name, None)
+    if bless == "own" and not own:
+        return (0, 0, None, None)
+    if not bless and own and not port:
+        return (0, 0, "  own %s: the port's own result, not compared with this program" % name, None)
     doc = m.get("DOC", "")
     if not doc:
         return (0, 0, "  %s: manifest missing DOC" % name, None)
@@ -228,7 +276,7 @@ def run_entry(entry, name, tmp, bless, launch):
 
 
 def stdin_check(launch):
-    """The stdin fidelity check (S85). A stdin document (`<OSFD>0`, no
+    """The stdin fidelity check. A stdin document (`<OSFD>0`, no
     inheritable storage object) consults NO implicit `catalog` -- the port used
     to read the CWD's catalog, so a stray cwd catalog's SGMLDECL (this repo's
     `catalog` -> scaly.dcl) silently re-declared stdin parses (namecase off,
@@ -286,6 +334,19 @@ def main():
     bless, filt, binary, jobs = parse_args(sys.argv[1:])
     argv0, argv0_prefix, executable, script = resolve_binary(binary)
     launch = (argv0_prefix, executable, script)
+    port = is_port(executable) or any(is_port(s) for s in script)
+    if bless == "own" and not port:
+        fail_usage("tests/sgml/run.py: --bless-own records what the PORT's program does on "
+                   "purpose, for the entries that say OWN=1; it was handed a program that is "
+                   "not the port's (%s)" % binary)
+    if bless == "original" and port:
+        # An expected result is written by the original, never by the port:
+        # what the port wrote would hold nothing but that the port does what
+        # the port does. (`onsgmls` on the PATH may well be the port's: a
+        # release of this repository installs one.)
+        fail_usage("tests/sgml/run.py: --bless was handed the port's own program (%s) -- an "
+                   "expected result is recorded from the original (OpenSP's onsgmls: the C++ "
+                   "under upstream/, built and installed), never from the port" % binary)
 
     entries, pub_seen, priv_seen = [], 0, 0
     for tier in ("corpus", "corpus-private"):
@@ -306,7 +367,7 @@ def main():
     failed = []
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-            results = pool.map(lambda e: run_entry(e[0], e[1], tmp, bless, launch), entries)
+            results = pool.map(lambda e: run_entry(e[0], e[1], tmp, bless, launch, port), entries)
             for t, k, msg, bad in results:
                 total += t
                 ok += k

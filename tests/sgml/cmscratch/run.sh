@@ -78,7 +78,7 @@ done
 # granularity (measured: identical to the byte on scaly.sgm), so this leg runs
 # on the 198-KB DocBook DTD when it is available. ★It is reported either way —
 # a skipped leg that prints nothing reads as a leg that passed.
-DD="${DAZZLEDOC:-$HOME/repos/dazzledoc}"
+DD="${DAZZLEDOC:-$ROOT/../dazzledoc}"
 peak_note="peak leg SKIPPED (no DAZZLEDOC; the public grammar is too small to show it)"
 if [ -f "$DD/tiny.xml" ] && [ -f "$DD/docbook.dtd" ]; then
   peak() {

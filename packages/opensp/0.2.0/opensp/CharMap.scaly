@@ -1,0 +1,367 @@
+use scaly.memory.Page
+use opensp.StringC.StringC
+
+; CharMap<T> — a map from every Char to a value (CharMap.h / CharMap.cxx, the
+; SP_MULTI_BYTE form). The first 256 characters have a slot each (`lo`); the
+; rest is a tree of four levels over the 21 bits of a character — 32 planes
+; of 256 pages of 16 columns of 16 cells — in which a plane, a page or a
+; column that holds one value throughout is not split: it says the value
+; (`value`) and has no `values`. A map of one value is therefore 32 planes
+; and nothing else, and a range that covers whole columns, pages or planes is
+; set without touching a cell.
+;
+; Here it is the upper half of an XcharMap (its `hi_map`, the characters above
+; U+FFFF), as in the original.
+;
+; PORT SHAPE: the three levels are three records as in C++; a level's
+; `values` array is a page-hosted `Vector` reached through a reference that
+; is null while the level is not split (C++: a null pointer). Nothing is
+; freed: `delete [] values` is the reference set to null, and the array stays
+; on the page of the run with everything else of a parse.
+
+; CharMapBits: level0 = 5, level1 = 8, level2 = 4, level3 = 4 -- 32 planes of
+; 256 pages of 16 columns of 16 cells; a plane is 0x10000 characters, a page
+; 0x100, a column 0x10. The numbers are written out in the routines: a
+; constant of this module is not seen where a generic routine is made for a
+; type, which is in the module that names the type.
+
+define CharMapColumn[T] (var values: Slice[T], var value: T)
+define CharMapPage[T] (var values: ref[Vector[CharMapColumn[T]]]?, var value: T)
+define CharMapPlane[T] (var values: ref[Vector[CharMapPage[T]]]?, var value: T)
+
+define CharMap[T] (values: ref[Vector[CharMapPlane[T]]], lo: Slice[T])
+{
+    ; CharMap(T dflt)
+    init(dflt: T)
+    {
+        let host Page.get(this)
+        lo := allocate_slice[T](host, 256)
+        values := Vector[CharMapPlane[T]]^host(32)
+        var i: size_t 0
+        while i < 256
+        {
+            lo.put(i, dflt)
+            i := i + 1
+        }
+        i := 0
+        while i < 32
+        {
+            let pl values.at(i)
+            pl.values := null
+            pl.value := dflt
+            i := i + 1
+        }
+    }
+
+    ; new CharMapPage<T>[pagesPerPlane], each page saying the plane's value.
+    procedure new_pages(mutable this: CharMap[T], value: T) returns ref[Vector[CharMapPage[T]]]
+    {
+        let host Page.get(this)
+        let pages Vector[CharMapPage[T]]^host(256)
+        var i: size_t 0
+        while i < 256
+        {
+            let pg pages.at(i)
+            pg.values := null
+            pg.value := value
+            i := i + 1
+        }
+        pages
+    }
+
+    ; new CharMapColumn<T>[columnsPerPage], each column saying the page's value.
+    procedure new_columns(mutable this: CharMap[T], value: T) returns ref[Vector[CharMapColumn[T]]]
+    {
+        let host Page.get(this)
+        let columns Vector[CharMapColumn[T]]^host(16)
+        var i: size_t 0
+        while i < 16
+        {
+            let column columns.at(i)
+            column.values.data := null
+            column.values.length := 0
+            column.value := value
+            i := i + 1
+        }
+        columns
+    }
+
+    ; new T[cellsPerColumn], each cell the column's value.
+    procedure new_cells(mutable this: CharMap[T], value: T) returns Slice[T]
+    {
+        let host Page.get(this)
+        let cells allocate_slice[T](host, 16)
+        var i: size_t 0
+        while i < 16
+        {
+            cells.put(i, value)
+            i := i + 1
+        }
+        cells
+    }
+
+    ; T operator[](Char) const
+    function get(this: CharMap[T], c: u32) returns T
+    {
+        if c < 256
+            return lo[(c as size_t)]
+        let pl values.at((c >> 16) as size_t)
+        if pl.values = null
+            return pl.value
+        let pages pl.values as ref[Vector[CharMapPage[T]]]
+        let pg pages.at(((c >> 8) & 0xFF) as size_t)
+        if pg.values = null
+            return pg.value
+        let columns pg.values as ref[Vector[CharMapColumn[T]]]
+        let column columns.at(((c >> 4) & 0xF) as size_t)
+        if column.values.data = null
+            return column.value
+        let cell (c & 0xF) as size_t
+        column.values[cell]
+    }
+
+    ; void setChar(Char, T)
+    procedure set_char(mutable this: CharMap[T], c: u32, val: T)
+    {
+        if c < 256
+        {
+            lo.put((c as size_t), val)
+            return
+        }
+        let pl values.at((c >> 16) as size_t)
+        if pl.values = null
+        {
+            if val = pl.value
+                return
+            pl.values := new_pages(pl.value)
+        }
+        let pages pl.values as ref[Vector[CharMapPage[T]]]
+        let pg pages.at(((c >> 8) & 0xFF) as size_t)
+        if pg.values = null
+        {
+            if val = pg.value
+                return
+            pg.values := new_columns(pg.value)
+        }
+        let columns pg.values as ref[Vector[CharMapColumn[T]]]
+        let column columns.at(((c >> 4) & 0xF) as size_t)
+        if column.values.data = null
+        {
+            if val = column.value
+                return
+            column.values := new_cells(column.value)
+        }
+        column.values.put((c & 0xF) as size_t, val)
+    }
+
+    ; void setRange(Char from, Char to, T val)
+    procedure set_range(mutable this: CharMap[T], first: u32, last: u32, val: T)
+    {
+        var c first
+        while c < 256
+        {
+            lo.put((c as size_t), val)
+            if c = last
+                return
+            c := c + 1
+        }
+        repeat
+        {
+            if ((c & 0xF) = 0) and ((last - c) >= 0xF)
+            {
+                if ((c & 0xFF) = 0) and ((last - c) >= 0xFF)
+                {
+                    if ((c & 0xFFFF) = 0) and ((last - c) >= 0xFFFF)
+                    {
+                        ; Set a complete plane.
+                        let pl values.at((c >> 16) as size_t)
+                        pl.value := val
+                        pl.values := null
+                        c := c + 0xFFFF
+                    }
+                    else
+                    {
+                        ; Set a complete page.
+                        let pl values.at((c >> 16) as size_t)
+                        if pl.values <> null
+                        {
+                            let pages pl.values as ref[Vector[CharMapPage[T]]]
+                            let pg pages.at(((c >> 8) & 0xFF) as size_t)
+                            pg.value := val
+                            pg.values := null
+                        }
+                        else if (val = pl.value) = false
+                        {
+                            ; split the plane
+                            let pages new_pages(pl.value)
+                            pl.values := pages
+                            let pg pages.at(((c >> 8) & 0xFF) as size_t)
+                            pg.value := val
+                        }
+                        c := c + 0xFF
+                    }
+                }
+                else
+                {
+                    ; Set a complete column.
+                    let pl values.at((c >> 16) as size_t)
+                    if pl.values <> null
+                    {
+                        let pages pl.values as ref[Vector[CharMapPage[T]]]
+                        let pg pages.at(((c >> 8) & 0xFF) as size_t)
+                        if pg.values <> null
+                        {
+                            let columns pg.values as ref[Vector[CharMapColumn[T]]]
+                            let column columns.at(((c >> 4) & 0xF) as size_t)
+                            column.value := val
+                            column.values.data := null
+                            column.values.length := 0
+                        }
+                        else if (val = pg.value) = false
+                        {
+                            ; split the page
+                            let columns new_columns(pg.value)
+                            pg.values := columns
+                            let column columns.at(((c >> 4) & 0xF) as size_t)
+                            column.value := val
+                        }
+                    }
+                    else if (val = pl.value) = false
+                    {
+                        ; split the plane
+                        let pages new_pages(pl.value)
+                        pl.values := pages
+                        let pg pages.at(((c >> 8) & 0xFF) as size_t)
+                        pg.value := val
+                        ; split the page
+                        ; (as the original: the page was given `val` in the
+                        ; line before, so its other fifteen columns say `val`
+                        ; too -- a whole column set in a plane that was not
+                        ; split sets its page. The test below holds it.)
+                        let columns new_columns(pg.value)
+                        pg.values := columns
+                        let column columns.at(((c >> 4) & 0xF) as size_t)
+                        column.value := val
+                    }
+                    c := c + 0xF
+                }
+            }
+            else
+                set_char(c, val)
+            if c = last
+                break
+            c := c + 1
+        }
+    }
+}
+
+; the module's test: a map of u16, as the scanner's Partition has one.
+define CharMapTest (anchor: int)
+{
+    function test() returns int
+    {
+        let anchor StringC("x")
+        let host Page.get(anchor.data_ptr())
+        let m CharMap[u16]^host(7)
+
+        ; everything is the default, on every level.
+        if m.get(0x41) <> 7
+            return -1
+        if m.get(0x3A9) <> 7
+            return -2
+        if m.get(0x10FFFF) <> 7
+            return -3
+
+        ; one character: its plane, page and column are split, the neighbours
+        ; keep the value.
+        m.set_char(0x20000, 9)
+        if m.get(0x20000) <> 9
+            return -4
+        if m.get(0x20001) <> 7
+            return -5
+        if m.get(0x1FFFF) <> 7
+            return -6
+
+        ; a range from the low table across a column, a page and a plane.
+        m.set_range(0xF0, 0x30123, 11)
+        if m.get(0xEF) <> 7
+            return -7
+        if m.get(0xF0) <> 11
+            return -8
+        if m.get(0xFF) <> 11
+            return -9
+        if m.get(0x100) <> 11
+            return -10
+        if m.get(0x20000) <> 11
+            return -11
+        if m.get(0x2FFFF) <> 11
+            return -12
+        if m.get(0x30123) <> 11
+            return -13
+        if m.get(0x30124) <> 7
+            return -14
+
+        ; a character put back to the value around it, and one set anew.
+        m.set_char(0x30123, 7)
+        if m.get(0x30123) <> 7
+            return -15
+        if m.get(0x30122) <> 11
+            return -16
+
+        ; a whole plane set over what was split.
+        m.set_range(0x20000, 0x2FFFF, 3)
+        if m.get(0x20000) <> 3
+            return -17
+        if m.get(0x2ABCD) <> 3
+            return -18
+        if m.get(0x1FFFF) <> 11
+            return -19
+        if m.get(0x30000) <> 11
+            return -20
+
+        ; a range of exactly one column and one of exactly one page.
+        m.set_range(0x4010, 0x401F, 21)
+        if m.get(0x400F) <> 11
+            return -21
+        if m.get(0x4010) <> 21
+            return -22
+        if m.get(0x401F) <> 21
+            return -23
+        if m.get(0x4020) <> 11
+            return -24
+        m.set_range(0x5100, 0x51FF, 22)
+        if m.get(0x50FF) <> 11
+            return -25
+        if m.get(0x5100) <> 22
+            return -26
+        if m.get(0x51FF) <> 22
+            return -27
+        if m.get(0x5200) <> 11
+            return -28
+
+        ; the last character there is, set alone and with its column. A whole
+        ; column set in a plane that was not split sets its page, as in the
+        ; original (see set_range); in a plane that was split it does not.
+        m.set_char(0x10FFFF, 5)
+        if m.get(0x10FFFF) <> 5
+            return -29
+        if m.get(0x10FFFE) <> 7
+            return -30
+        m.set_range(0x10FFE0, 0x10FFEF, 6)
+        if m.get(0x10FFE0) <> 6
+            return -31
+        if m.get(0x10FFDF) <> 7
+            return -32
+        if m.get(0x10FFF0) <> 7
+            return -33
+        m.set_range(0xF0010, 0xF001F, 6)
+        if m.get(0xF0010) <> 6
+            return -34
+        if m.get(0xF0020) <> 6
+            return -35
+        if m.get(0xF0100) <> 7
+            return -36
+
+        0
+    }
+}

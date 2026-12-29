@@ -220,9 +220,10 @@ export class Session {
   }
 
   // The bytes the changes since the last set() left in the memory, which
-  // that set() gives back; change() answers 'whole' when they are more than
-  // it may leave. A host that would rather set when it has the time than
-  // at the change that finds the room used up asks here.
+  // that set() gives back; where they are more than they may be, change()
+  // sets the document whole itself (`whole` of its answer). A host that
+  // would rather set when it has the time than at the change that finds
+  // the room used up asks here.
   left_behind() {
     return this.library.instance && this.bytes ? Math.max(0, this.top - this.set_top) : 0;
   }
@@ -499,9 +500,15 @@ export class Session {
   // element that had none, the paragraph the Enter key just made: it goes
   // into the paragraph made for the element. { status: 0, head, count, changed, laid } with
   // the pages set again; { status: 'whole' } where that is not to be had
-  // from what is kept, and nothing is changed -- also where the run ended
-  // the instance (`failed` says with what): the setting that follows
-  // makes a new one.
+  // from what is kept, and nothing is changed -- where the builder refuses
+  // the key, where no builder is kept at all (a stylesheet with an
+  // indirect sosofo: its document is run twice and none stays), and where
+  // the run ended the instance (`failed` says with what): the setting
+  // that follows makes a new one. Any other status (2: the description
+  // could not be written; 'no page description') is a failure AFTER the
+  // builder took the key: the session is good for nothing but a setting
+  // then, and says 'whole' to the next key. So the answers of a key are
+  // one family with those of `change`: 0, or the document is to be set.
   async type(element, from, count, text) {
     if (!this.typable || !this.library.instance) return { status: 'whole', stderr: '' };
     const laid = this.library.put(text);
@@ -515,6 +522,12 @@ export class Session {
       return { status: 'whole', stderr: '', failed: run.status, said: run.stderr };
     }
     if (run.value === 1) return { status: 'whole', stderr: run.stderr };
+    // (nothing is kept to set it with: said once, and not asked again
+    // before the next setting)
+    if (run.value === -1) {
+      this.typable = false;
+      return { status: 'whole', stderr: run.stderr };
+    }
     const read = run.value === 0 ? this.#read() : null;
     if (!read) {
       this.typable = false;

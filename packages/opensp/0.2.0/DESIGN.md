@@ -1,5 +1,20 @@
 # opensp — design notes
 
+> **This file is the log of the port, not a description of the parser.** Its
+> sections were written stage by stage, in the order the work was done, and
+> none was written again when a later one overtook it: what a section calls
+> "deferred", "not yet", "in progress" or "lands with" was so on the day it
+> was written, and the last stage of all -- the parser itself, with the
+> events, the recovery of the content models, link types and architectures
+> that the earlier stages put off -- has no section here.
+> Two things were made over after the log ended and are other than it says:
+> the scanner's `Partition`, `XcharMap` and substitution tables are the
+> original's, over every character there is (the log's are dense over the
+> first 256 characters), and a group of modes is compiled into one partition.
+> For what is there, read the code and the Developer's Guide (`book/`, the
+> chapter `dev-parser`); where this file and the code differ, the code is
+> right. The file is kept for why a type has the shape it has.
+
 Per-stage design notes for the OpenSP port (Part I of the dazzle epic). Each
 stage records its RBMM residency mapping and any multiple-inheritance
 resolution before the code lands.
@@ -181,7 +196,7 @@ Stage 2 ports the **entity machinery**, unit-tested on synthetic in-memory
 inputs. The C# layer is huge (ExtendEntityManager 1504, SOEntityCatalog 1185,
 ExternalId 620, PosixStorage 582 LOC); we take the algorithm-faithful core and
 defer the breadth (see "deferred" below). Corpus-wide entity-graph resolution
-(the roadmap exit) genuinely needs the prolog/DTD parser to drive it, so it
+(the stage's exit) genuinely needs the prolog/DTD parser to drive it, so it
 couples with Stage 3; Stage 2's gate is the machinery + resolve-and-dump on
 synthetic catalogs/entities.
 
@@ -222,7 +237,7 @@ Port order (map's, condensed): Storage → ExternalId → EntityCatalog →
 EntityManager.open → Entity + stacking. File-I/O touches only `Storage.File`
 (→ `scaly.os.File`); everything above reaches bytes only through `Storage.read`.
 
-## Stage 3 — declarations: SGML decl, prolog, DTD (in progress)
+## Stage 3 — declarations: SGML decl, prolog, DTD
 
 The summit before instance parsing: parse the SGML/implied-XML declaration, the
 prolog (DOCTYPE + internal/external subset), and the markup declarations
@@ -680,7 +695,7 @@ Deferred by scope (documented above, not blockers): formal-public-id parsing
 (`PublicId` FPI/URN); `ParsedSystemId` `<osfile>` FSI syntax + record
 normalization; the Fd/URL/WinInet/Stdio storage managers; DELEGATE/DTDDECL/BASE
 catalog directives + nested-CATALOG following; data-entity events + recursion
-guard. **Corpus-wide entity-graph resolution** (the roadmap exit) needs the
+guard. **Corpus-wide entity-graph resolution** (the stage's exit) needs the
 prolog/DTD parser to drive it and thus couples with Stage 3; Stage 2's gate is
 the machinery + synthetic resolve-and-dump, all deterministic and
 filesystem-free (the `OsFile` live-read path is a thin `scaly.os.File`

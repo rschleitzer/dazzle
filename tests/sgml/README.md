@@ -7,9 +7,13 @@ the reference `onsgmls`. `run.sh` prints the running counter
 
     N of M models ESIS-identical
 
-which gates every stage. Run against the reference `onsgmls` it reports M/M
-(proving the harness and goldens agree); run against the Scaly `onsgmls`
-drop-in it reports the coverage achieved so far.
+which gates every change: run against the Scaly `onsgmls` it must report M
+of M. Run against the reference `onsgmls` it reports all of four fewer, and
+names the four: the entries `synth-bctf-unknown`, `synth-cli-error-limit-bad`,
+`synth-encoding-unknown` and `synth-warn-unknown` hold what the port's
+program does on purpose where a command is wrong (`OWN=1` in their
+manifests, with the reason above it; the top README has the rule), and the
+reference is not measured by them. Every other golden is the reference's.
 
 ## Two tiers
 
@@ -35,7 +39,14 @@ The corpus is split by **origin**, not by size:
     tests/sgml/run.sh                     # replay all present tiers (default binary: onsgmls)
     tests/sgml/run.sh --filter 'synth-*'  # only matching entries
     tests/sgml/run.sh /path/to/scaly-onsgmls   # against the port
-    tests/sgml/run.sh --bless [binary]    # (re)generate goldens for corpus/ from a binary
+    tests/sgml/run.sh --bless [binary]    # (re)generate goldens for corpus/ from the REFERENCE's binary
+
+`--bless` refuses the port's own program (status 2, nothing written): an
+expected result is the reference's, and the two programs say the same
+version, so the driver tells them apart by what they are made of. It leaves
+the entries that say `OWN=1` as they are; those are recorded with
+`--bless-own <the port's program>`, which records no other entry and refuses
+the reference's program. A new entry is recorded alone, with `--filter`.
 
 A fresh checkout only has `corpus/`; `run.sh` simply reports the
 public count.
@@ -66,6 +77,7 @@ number the run PRINTED.
 - **Manifest format** (each entry dir has one; sourced by `run.sh`):
   `DOC` (required), `BASE=repo|entry`, `WORKDIR=<abs>` (overrides BASE),
   `SP_ENV="K=V …"`, `EXTRA_ARGS="…"`. See `run.sh` header for details.
-- ESIS is path-free, so byte-identity across machines holds; `stderr` is
-  captured (`expected.err`) for the Stage-5 stderr-shape work but not gated at
-  Stage 0.
+- ESIS is path-free, so byte-identity across machines holds. The messages
+  are compared too (`expected.err`), with the name the program was started
+  under taken out of each line: an entry passes when its ESIS, its status and
+  its messages are the recorded ones.

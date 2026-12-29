@@ -25,10 +25,28 @@ it changes is what the language changes: regions in place of reference
 counting, sum types and pattern matching in place of class hierarchies and
 virtual dispatch.
 
+A name may be written in any script, as the original takes it: with the SGML
+declaration for XML (`upstream/pubtext/xml.dcl`) an element, an attribute,
+an ID, an entity or a notation is named in Greek, Cyrillic or Han as well as
+in Latin letters (`<глава id="первая">`), and a stylesheet names them the
+same way -- `(element глава ...)`, `(attribute-string "ссылка")`,
+`(element-with-id "первая")` -- when it is read as UTF-8
+(`SP_ENCODING=utf-8`). A declaration of one's own that makes such characters
+name characters, or folds them (`LCNMSTRT` and `UCNMSTRT` beyond ASCII with
+`NAMECASE GENERAL YES`, `NAMECASE ENTITY YES`), is followed for every
+character it names, and a stylesheet's name is then folded as the document's
+are before it is compared -- so in XML, which folds nothing,
+`(attribute-string "ID")` does not find `id`. A name has no character beyond
+U+FFFF, here as in the original.
+
 ## Backends
 
 SGML/XML transformation, RTF, TeX, MIF and HTML, as in the original, and the
-flow object tree (`-t fot`).
+flow object tree (`-t fot`). A `formatting-instruction` is written by the
+transformation, by the TeX and by the HTML backend, as in the original, and
+is nothing under the others; text in Han and kana is written by the RTF
+backend as the original writes it, a character of JIS X 0208 as its two
+bytes in a font of character set 128 behind its Unicode number.
 
 The transformation has one output option the original does not have, for
 what is read as HTML: `-t sgml-html`. Like the original's `-t sgml-raw` it
@@ -414,7 +432,9 @@ paragraph would have -- the size, the baseline, slanted or bold, and how
 high the line would be --, at the place its first line would begin: on
 the page that line would be on, though what follows goes to the next. And
 what sets nothing at the end of a page sequence is marked on the last page
-of that sequence, where nothing of it is set behind it any more. A
+of that sequence, where nothing of it is set behind it any more; at the end
+of an included-container-area and of the region of a port, in that area,
+under its last line. A
 paragraph without content makes no page: where it ends a page sequence on
 a page that is full -- or stands at the foot of one before something lower
 than a line --, its mark stands there under the last line and has an
@@ -622,12 +642,15 @@ After a change it goes the other way:
 
 | changed | C++, `make -j10` | Scaly, release | Scaly, debug |
 |---|---|---|---|
-| nothing | 0.2 s | 10.6 s | 0.4 s |
-| one source file | 1.8 s | 14.0 s | 11.1 s |
+| nothing | 0.2 s | 0.4 s | 0.4 s |
+| one source file | 1.8 s | 26.4 s | 15.6 s |
 
-The original compiles the one file and links. The port compiles the whole
-package the file belongs to, and a release build optimizes the whole program
-again each time, even when nothing has changed. (The original's build is
+(The two Scaly columns of this table are of Scaly 0.2.38 and the engine as
+it is now, a module of the command line changed; the table above is of
+0.2.13.) The original compiles the one file and links. The port compiles
+the whole package the file belongs to, and a release build then optimizes
+the whole program again. With nothing changed the tool builds nothing: it
+knows what it built by the content of the sources. (The original's build is
 configured without dependency tracking: after a change to a header, `make`
 rebuilds nothing, and only a clean build is a correct one.)
 
@@ -731,8 +754,16 @@ A release holds more than the programs, each with its checksum, and
 - `dazzle-<day>-<commit>-web.tar.gz` -- the programs as WebAssembly with the
   modules that keep them in a web page, the same for every system (see
   [In the browser](#in-the-browser)).
-- `dazzle-book-<day>-<commit>.pdf` -- [The dazzle Book](#the-book), set by
-  the engine of that release on Linux, in the Liberation fonts.
+- `dazzle-<day>-<commit>-install.pdf`, `...-user.pdf`, `...-developer.pdf`
+  -- [The dazzle Book](#the-book), its three books: Installation, the User's
+  Guide, the Developer's Guide, each set by the engine of that release on
+  Linux, in the Liberation fonts.
+
+Installation is the book on all of the above and on what comes after it:
+what a release holds, the two scripts and an archive fetched by hand, what a
+machine needs beside the programs -- fonts, hyphenation patterns, catalogs,
+an encoding --, the language server in an editor, the archive for a web
+page, a newer release, and taking dazzle away again.
 
 ### With Scaly
 
@@ -766,12 +797,22 @@ The compiler finds dazzle's own packages in `packages/` here and the standard
 library in the installation. The [pdf](https://github.com/rschleitzer/pdf)
 package is fetched with git the first time, into `~/.scaly/packages/`
 (`%USERPROFILE%\.scaly\packages\` on Windows) — so the first build needs git
-and the network. Its version 0.1.0 is frozen: every build takes the same
-files, and the commit they were fetched at stands in `0.1.0.fetched` beside
-them.
+and the network. The version the engine declares (0.2.0, in
+`packages/dazzle/<version>/dazzle.scaly`) is one that is being worked on, as
+the engine's own is: the tool fetches it once and keeps what it fetched --
+the commit stands in `0.2.0.fetched` beside the files -- and does not bring
+it up to date. A build that fails in the PDF backend with a method of
+`PdfDocument` not found has an older copy than the engine needs: a checkout
+of the package linked in as `packages/pdf` comes before the fetched one.
 
-On macOS and Linux compiling the engine needs a 64 MB stack
-(`ulimit -s 65520` in the shell first); on Windows the compiler brings its own.
+The compiler goes down into the engine's longest routines by recursion, and
+how much stack that takes depends on how the compiler was built. The
+compiler of Scaly 0.2.38 as it is installed builds the engine within the
+8 MB a shell on macOS and Linux gives by default; with 4 MB it stops with
+`scalyc: nesting too deep in ...`, names the routine and says what to do:
+`ulimit -s 65520`, 64 MB, in the shell first. The scripts here say that
+before they build, since it costs nothing and an unoptimized compiler takes
+a multiple. On Windows the compiler brings its own stack.
 
 A program built this way says the number of its package for its version (`dazzle -v`). The day
 and the commit are stamped in by `tools/release.sh`, which builds what the
@@ -788,16 +829,16 @@ repository itself generates, `dssslls` optimised, and nothing is packed
 that did not regenerate that repository's checked-in files byte for byte and
 pass the engine's suites --, `tools/release-web.sh` the modules for a web
 page, `tools/release-vsix.sh` the packages of the extension from the
-archives, `tools/release-book.sh` the book. The workflow builds on six
+archives, `tools/release-book.sh` the three books. The workflow builds on six
 runners, the two for Linux in a container of the oldest system promised
 (AlmaLinux 9: the programs ask for no newer C library than its 2.34). The
 archive for the Intel Mac is built with the profiles the leg for Apple
 silicon trained (`RELEASE_PROFILES`): no LLVM 21 is to be had for that
 system any more, and the compiler's code before a processor is chosen is
 the same for both in all but a few functions -- those are built without
-their counts, and the archive's `VERSION` says how many. The book of a
-release is set on Linux, in the Liberation fonts, which have the widths of
-the Times New Roman, Arial and Courier New it is set in on a Mac. The
+their counts, and the archive's `VERSION` says how many. The books of a
+release are set on Linux, in the Liberation fonts, which have the widths of
+the Times New Roman, Arial and Courier New they are set in on a Mac. The
 workflow then proves each archive where nothing was built: on a second runner of
 its system, with the installation script and the archive alone
 (`tests/release/proof.mjs` -- the first chapter of the book command by
@@ -882,7 +923,9 @@ status is then 1, and a command the program could not make sense of reads
 and writes nothing.
 
 - **The status is 1 after any error, with every backend** -- of the
-  document, of the stylesheet, of a file a backend could not write. The
+  document, of the stylesheet, of a file a backend could not write (the
+  file of an `entity`, a page of the HTML backend, a component of a MIF
+  book). The
   output is still written as far as the document could be read and the
   rules stand, as the original writes it. (The original's status speaks of
   the document alone: an error in a rule, or an `entity` whose file could
@@ -900,12 +943,18 @@ and writes nothing.
 - **`-o` names the file of `-t sgml` and `-t xml` too** (the original does
   not look at it there); without it they write to the standard output.
 - **`-f` takes every message**, those about the stylesheet with those about
-  the document, and writes the file anew.
+  the document and what a backend says of a file it could not write, and
+  writes the file anew. What the stylesheet's own errors were is said
+  before the run ends for an output file that cannot be created.
 - **`-v` with no document named says the version and ends** with 0; before
   a document it says the version and the run goes on.
 - **`-i` and `-w` reach the stylesheet**, which is parsed with the options
   of the command line: a marked section of a stylesheet is turned on by
-  `-i`.
+  `-i`. They reach a specification the stylesheet USES
+  (`external-specification`) as they reach the one that is named, and so
+  do the catalogs of `-c`, the directories of `-D` -- such a file is found
+  beside the stylesheet wherever the program is started, then in those
+  directories -- and the restriction of `-R`.
 - **`-D` and `SGML_SEARCH_PATH`** name directories files are looked for in,
   the stylesheet's own document type still being found; **`-R`** lets
   nothing be read outside them, but for the catalog and the document types
@@ -917,6 +966,11 @@ and writes nothing.
   same way, and its `-v` alone ends too. `dssslls` takes `--knowledge`,
   `--study <file>`, `--help` and nothing for the server; another argument
   is said and refused.
+
+A rule that processes its own element by its ID
+(`process-element-with-id`) is refused as one that does so through a node
+list is, with "node processing loop detected" and the status 1; the
+original ends in a memory fault there.
 
 Kept as the original has them: a backend's name may be shortened to its
 beginning (`-t x`); a document that is not valid is processed and written,
@@ -969,7 +1023,9 @@ files.write('/work/doc.xml', next);  // ... and the next run sets that
 ```
 
 What a run allocated it has given back when it returns, so a thousand runs
-take the memory of the largest one. Measured on an Apple M4 under node 22,
+take the memory of the largest one. One `Engine` may be asked for pages and
+for a transformation by turns: every run binds the classes of its own
+output type. Measured on an Apple M4 under node 22,
 the nine pages of `tests/dazzle/pdf/book.sgml` are set in 7 ms this way, a
 document of one to three pages in 3 ms.
 
@@ -1031,7 +1087,10 @@ files.write('/work/doc.xml', split);
   characteristics, behind what the stylesheet put there: what the pages
   are if the stylesheet makes of the element with a text what it made of
   it without, as for every key. It answers `'whole'`, and changes
-  nothing, where a run shows in pieces; where a run was empty and its
+  nothing, where a run shows in pieces; in a document that is run twice
+  because its pages say something only the pages decide (an indirect
+  sosofo: no builder is kept for it, and a change answers `'whole'`
+  too); where a run was empty and its
   element has text elsewhere (a place before a phrase the element begins
   with: where the text goes among what the paragraph holds is not known);
   and where an element without text has no paragraph of its own (the
@@ -1172,8 +1231,8 @@ and open `http://localhost:8000/`. The script builds the program into the
 page's directory and copies the WASI host (`wasi.mjs`) beside it from the
 standard library of the Scaly installation. The page must come over HTTP: a
 browser loads no module from a `file:` URL. `web/build.sh onsgmls|dazzle
-out-dir` builds into another directory; the engine needs the 64 MB stack
-here as well (`ulimit -s 65520`).
+out-dir` builds into another directory; the stack is as for the programs
+(above).
 
 ## In an editor
 
@@ -1372,7 +1431,7 @@ procedures, the units, what the option `-2` adds), each
 feature on a specification of three files, a hand that types -- characters
 put in and taken out at places drawn by chance, every question asked in
 between, the server still there --, and no error where the engine has
-none -- on the 369 stylesheets of the book's examples, held against what the
+none -- on the 373 stylesheets of the book's examples, held against what the
 engine said of each, and on the DocBook print stylesheets where they lie
 beside the book (109 files, 1.6 MB: read and judged in 17 ms, and a key in
 the largest file answered with that file's problems in 12 ms, measured on
@@ -1440,7 +1499,7 @@ the DocBook print stylesheets are read and judged in 33 ms, and a key in
 their largest file is answered with that file's problems in 12 ms -- half
 again to twice what the program takes. `tests/lsp/wasm.sh` asks the module
 what `tests/lsp/run.sh` asks the program: every feature, the hand that
-types, the 369 stylesheets against the engine's verdicts.
+types, the 373 stylesheets against the engine's verdicts.
 
 Not here, in a page: the engine's own verdict, and the PDF and the flow
 object tree written by command -- a page's engine is the page's to ask.
@@ -1454,8 +1513,14 @@ tests/run.sh
 builds both programs once and runs every suite: the engine's suites compare
 its output, backend by backend, with files the C++ reference produced (the
 PDF backend's with files of its own, looked at when they were frozen); the
-SGML corpus (483 documents) compares the parser's ESIS output with the
-reference's; `tests/opensp` runs the parser's unit tests.
+SGML corpus (386 documents) compares the parser's ESIS output, its messages
+and its status with the reference's; `tests/opensp` runs the parser's unit
+tests. An expected result is recorded from the reference's program: the
+scripts that record refuse the port's own (`tests/sgml/recorded`). And
+what a script wrote -- the tables of messages, the names of characters, the
+files the program carries -- is made again and compared
+(`tests/generated.sh`), as is what `tools/next-version.sh` does to a copy of
+the packages (`tests/release/versions.sh`).
 
 With a wasi-sdk and node it runs the corpus and the engine's suites again
 against the programs built for the page, under the page's WASI host
@@ -1463,7 +1528,9 @@ against the programs built for the page, under the page's WASI host
 native programs; and the language server's suites against the server built
 for a page (`tests/lsp/wasm.sh`). `tests/dazzle/resident.sh` sets the documents of the PDF
 suite a hundred times each in one instance of the engine and holds the
-memory to what the first rounds took; `tests/dazzle/session.sh` holds a
+memory to what the first rounds took -- to the byte where the runtime is
+told to keep nothing of what a run released, and to what it may keep (2 MB)
+in an instance that runs as a page does; `tests/dazzle/session.sh` holds a
 document that is edited -- its pages apart, the stylesheet read once, a
 key set from what the engine kept -- against runs of the whole document,
 and the memory over some hundred changes beside a document type of two
@@ -1482,9 +1549,21 @@ suite whose tool is missing is skipped by name.
 
 ## The book
 
-`book/` is The dazzle Book, a first draft, written in DocBook 5.2:
-`dazzle-book.xml` and a file for each chapter. Its four parts and its
-appendices are written. The first is a tutorial that assumes no Scheme -- a first run,
+`book/` is The dazzle Book, a first draft, written in DocBook 5.2: one
+document, `dazzle-book.xml`, a set of three books, and a file for each
+chapter.
+
+**Installation** gets dazzle onto a machine and keeps it working there:
+what there is to install and what a release holds; the two installation
+scripts with what they can be asked for, an archive fetched by hand,
+programs that nobody signed, the Scaly tools; what the programs find on a
+machine and what they are told -- the catalog the engine keeps for itself,
+fonts, hyphenation patterns, catalogs, encodings --; the language server in
+an editor; the archive for a web page; a newer release, a second
+installation, and taking dazzle away again.
+
+The **User's Guide** has four parts and its appendices.
+The first is a tutorial that assumes no Scheme -- a first run,
 expressions, names and procedures, decisions, lists and recursion,
 quantities, the document as a tree, construction rules, characteristics and
 inheritance, sosofos as values, modes, a complete stylesheet, a first
@@ -1517,53 +1596,96 @@ list the forms, the procedures, the flow object classes and the
 characteristics, of the standard and of the extensions with the backends
 that bind each -- made by a script from what the engine itself says of its
 language (`dssslls --knowledge`), not written by hand --, the messages one
-meets with what each means, how the programs are installed, built and
-tested and how a release of them is made, and where they come from. It has
-a title page, footnotes at the foot of the page, its pages counted i, ii
-before the text and from 1 through the chapters, and an index in two
-columns of some two thousand terms: every name of the language and every
-option where a section speaks of it, and the terms the chapters introduce,
-a page named once for each.
+meets with what each means, and where the programs come from.
 
-Every command these parts show lies under `book/examples/` with what the
+
+The **Developer's Guide** says how dazzle is made, for whoever changes it:
+what it is made of, building and testing it, and what a port from C++ keeps;
+the parser and the grove; the expression language read, compiled and run,
+its values and their memory, a specification loaded, and the processing of
+a document; the flow object tree and its backends, the layout that sets
+lines and pages, the page description, the engine that keeps, and the
+command line; the programs for a web page and the language server; a
+release, these books, and how a change is made. Each chapter says what its
+piece is for, how its parts work together, and what must hold in it, rule
+by rule, each with the test that holds it.
+
+Each book has a title page, footnotes at the foot of the page, its pages
+counted i, ii before the text and from 1 through the chapters, and an index
+of its own in two columns -- that of the User's Guide of some two thousand
+terms: every name of the language and every option where a section speaks
+of it, and the terms the chapters introduce, a page named once for each. A
+reference from one book into another says the book.
+
+Every command the books show lies under `book/examples/` with what the
 engine gave, and `book/examples/run.sh` runs them all again and compares
 (`DAZZLE=<engine>`; the SGML declaration for XML is taken from
 `upstream/pubtext/xml.dcl`; `DSSSLLS=<language server>` and
 `DAZZLE_WEB=<directory of the programs built for a page>` for the examples
 that need them -- a directory of examples says in a file `needs` what it
 needs beyond the engine, and is skipped by name where that is not there).
-The chapters are made from `book/src/` by `book/tools/build.py`, which
-takes every listing from those files -- a listing is changed there, not in
-`book/chapters/` -- and the tables of the reference appendices from what
-`dssslls --knowledge` wrote (`book/tools/reference.py`, with a line of
-description for each name in `book/src/lines.txt`), lays the index terms
-into the text (`book/tools/index.py`, with what a section is about in
-`book/src/index.txt`), and numbers the lines of a listing that a message
-shown beside it names a line of; the master file is written by
-`book/tools/skeleton.py`.
+The chapters of Installation and of the User's Guide, and the chapter of
+the Developer's Guide on these books, are made from `book/src/` by
+`book/tools/build.py`, which takes every listing from those files -- a
+listing is changed there, not in `book/chapters/` -- and the tables of the
+reference appendices from what `dssslls --knowledge` wrote
+(`book/tools/reference.py`, with a line of description for each name in
+`book/src/lines.txt`), lays the index terms into the text
+(`book/tools/index.py`, with what a section is about in
+`book/src/index.txt`; each book has its index, and the script measures each
+by itself), and numbers the lines of a listing that a message shown beside
+it names a line of. The other chapters of the Developer's Guide are written
+in `book/chapters/`, with their index terms in them, and what they mark up
+as a file, a function or a variable of this repository is held against the
+tree by `book/tools/names.py`. `python3 book/tools/build.py --check` writes
+nothing and says a chapter that is not what its template gives, and then
+runs the checks beside it: the indexes, a line for every name of the
+language, the names, and `book/tools/languages.py`, which holds a set in
+another language (`dazzle-book.de.xml`, with its chapters under
+`chapters/de/`; none is written yet) to the English one chapter by chapter
+and ID by ID.
 
-The book is set by the engine, from the repository alone:
+The books are set by the engine, from the repository alone, by one script:
+
+```sh
+DAZZLE=<engine> book/tools/set.sh pdf <directory>     # dazzle-install.pdf, dazzle-user.pdf, dazzle-developer.pdf
+DAZZLE=<engine> book/tools/set.sh html <directory>    # the pages of all three, flat: index.html, book-user.html, first-run.html ...
+```
+
+A page of HTML is named after the `xml:id` of its element, so a chapter
+keeps its address when it moves, and the search of every page is over all
+three books; `SET_PDFS=<where>` makes the first page and the page of each
+book lead to the PDFs, `SET_PDF_PREFIX` says what their names begin with
+where they are not `dazzle-`, `SET_FONTS=<pattern>` fails a run whose PDFs
+are not set in the fonts asked for, and a third argument names another
+language (`de`: into `<directory>/de/`). The script writes nothing into the
+tree: it sets a copy. By hand, one book of the set is
 
 ```sh
 cd book
-SP_ENCODING=utf-8 dazzle -t pdf -o dazzle-book.pdf -d style/dazzle-book.dsl docbook/xml.dcl dazzle-book.xml
+SP_ENCODING=utf-8 dazzle -t pdf -o dazzle-user.pdf -V '(define %set-book% "book-user")' -d style/dazzle-book.dsl docbook/xml.dcl dazzle-book.xml
 ```
 
-`book/docbook/` is what it is read and set with: a document type for
+and without the definition the set as one file, book behind book.
+
+`book/docbook/` is what they are read and set with: a document type for
 DocBook 5.2.1 (`dazy.dtd`), the SGML declaration for XML, a catalogue, and
 DSSSL stylesheets for DocBook written for dazzle (`dsssl/`, with a README
 that lists their parameters). It is a COPY of the outfit for DocBook of
 [dazy](https://github.com/rschleitzer/dazy), written by that repository's
 `docbook/outfit.py`; `book/docbook/dazy.outfit` is its stamp -- the version
 of the outfit, the day, and the SHA-256 of every file. No file of the copy
-is changed here: what the book wants otherwise stands in a stylesheet of
-its own over the copy, `book/style/dazzle-book.dsl` (in a directory of its
-own: the parser reads a file named `catalog` beside every file it reads, and
-an SGML declaration named there would be the stylesheet's too -- beside the
-document is where such a catalogue comes to lie). A
+is changed here: what the books want otherwise stands in two stylesheets of
+their own over the copy, `book/style/dazzle-book.dsl` for the printed pages
+and `book/style/dazzle-book-html.dsl` for those of HTML (in a directory of
+their own: the parser reads a file named `catalog` beside every file it
+reads, and an SGML declaration named there would be the stylesheet's too --
+beside the document is where such a catalogue comes to lie). A
 newer outfit is taken by running the script again, from a checkout of dazy:
 `python3 docbook/outfit.py <dazzle>/book/docbook` writes it in the place of
-an unchanged copy, says what changed, and leaves a changed copy as it is.
+an unchanged copy, says what changed, and leaves a changed copy as it is
+(`OUTFIT=<that script> book/tools/set.sh ...` sets the books with a newer
+outfit before it is taken).
 The copy is dazy's and under dazy's licence, the MIT License, © 2026 Ralf
 Schleitzer: [`book/docbook/LICENSE`](book/docbook/LICENSE) is its text, a
 file of the copy; `dazy.dtd` was written on

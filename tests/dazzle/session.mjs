@@ -51,6 +51,22 @@
 //    it kept: after every one the pages are those of a whole run, every
 //    one, with the parts of the footnotes they say; and all of it with
 //    every released page overwritten;
+//  - the numbers of elements (session/numbers.dsl: element-number,
+//    child-number, element-number-list) where a change processes them:
+//    the interpreter keeps where it counted to, and the document changed
+//    is another grove -- the pages are those of a whole run after every
+//    change, each set with what was kept;
+//  - one instance, two output types (session/types.dsl): a transformation
+//    run in an engine that has set pages, and pages set in one that has
+//    transformed, write what an instance of their own writes -- which
+//    backend a run has is said for every run;
+//  - a stylesheet with an indirect sosofo (session/indirect.dsl), for
+//    which no builder is kept: the document is set, and a key and a change
+//    are answered 'whole' as wherever they cannot be set from what is
+//    kept, with the session good for the next setting;
+//  - what a run in pieces says of a mistake is what a whole run says, on
+//    the message stream: no specification named, a file of --locations
+//    that cannot be written, named as that file;
 //  - the memory, over some hundred changes: a paragraph split and made one
 //    again and again, in a document whose document type is a file of two
 //    thousand declarations beside it. Every change takes the document
@@ -657,6 +673,147 @@ async function bound(what) {
   return done;
 }
 
+// ---- the numbers of elements where a change processes them ----
+// numbers.sgml with numbers.dsl: every paragraph says its number among
+// the paragraphs of the document, among those of its part, and by part
+// and paragraph. Each change is in the LAST part and reaches to its end,
+// so that every element whose number it changes is processed -- one the
+// engine is not told of keeps the number it had, by design.
+async function numbered(what) {
+  const head = readFileSync(join(resolve(own), 'numbers.sgml'), 'utf8');
+  const cut = head.indexOf('<doc>');
+  if (cut < 0) { fail(`${what}: numbers.sgml is not the document this part was written for`); return null; }
+  const work = to_wasi(resolve(own));
+  const env = environment({ DAZZLE_FONTS: '' });
+  const session_files = disk_files(), plain_files = disk_files();
+  const session = new Session(module, { env, cwd: work, files: session_files, reserve: 8 << 20 });
+  const engine = new Engine(module, { env, cwd: work, files: plain_files });
+  const args = ['-t', 'canvas', '--origins', '--apart', '-o', 'numbers.session.json', '-d', 'numbers.dsl', 'numbers.session.sgml'];
+  const first = '<sec><p>one</p><p>two</p></sec>';
+  // doc 0, sec 1, p 2, p 3, sec 4, and what the second part holds from 5 on
+  const steps = [
+    ['<p>three</p><p>four</p><p>five</p>', null],
+    ['<p>THREE</p><p>four</p><p>five</p>', { parent: 4, at: 5, was: 1, now: 1 }],
+    ['<q>other</q><p>four</p><p>five</p>', { parent: 4, at: 5, was: 3, now: 3 }],
+    ['<p>new</p><q>other</q><p>four</p><p>five</p>', { parent: 4, at: 5, was: 3, now: 4 }],
+    ['<p>newer</p><q>other</q><p>four</p><p>five</p>', { parent: 4, at: 5, was: 1, now: 1 }],
+    ['<p>four</p><p>five</p>', { parent: 4, at: 5, was: 4, now: 2 }],
+    ['<p>four</p><q>last</q><p>five</p><p>six</p>', { parent: 4, at: 6, was: 1, now: 3 }],
+  ];
+  const texts = pages => pages.map(page => JSON.parse(page).ops.filter(op => op[0] === 'text').map(op => op[6]).join('')).join(' / ');
+  const done = { changes: 0, kept: 0 };
+  for (const [second, said] of steps) {
+    const bytes = encoder.encode(head.slice(0, cut) + '<doc>' + first + '<sec>' + second + '</sec></doc>\n');
+    session_files.write(`${work}/numbers.session.sgml`, bytes);
+    plain_files.write(`${work}/numbers.session.sgml`, bytes);
+    const where = `${what}, ${said ? 'the change to' : 'the setting of'} ${second}`;
+    const answer = said ? await session.change(args, said) : await session.set(args);
+    if (answer.status !== 0) { fail(`${where}: answered ${answer.status} ${String(answer.stderr).slice(0, 200)}`); return null; }
+    if (said) { done.changes++; if (!answer.whole) done.kept++; }
+    const r = await engine.run(['-t', 'canvas', '--origins', '-o', 'numbers.plain.json', '-d', 'numbers.dsl', 'numbers.session.sgml']);
+    if (r.status !== 0) { fail(`${where}: a whole run answered ${r.status} ${r.stderr.slice(0, 200)}`); return null; }
+    const pages = JSON.parse(plain_files.text(`${work}/numbers.plain.json`)).pages.map(p => JSON.stringify(p));
+    const held = session.pages.map(page => decoder.decode(page).replace(/^\{"page":\d+,/, '{'));
+    if (pages.length !== held.length || pages.some((page, i) => page !== held[i])) { fail(`${where}: the pages say "${texts(held)}" and a whole run sets "${texts(pages)}"`); return null; }
+  }
+  if (done.kept !== done.changes) fail(`${what}: ${done.kept} of ${done.changes} changes were set with what was kept`);
+  return done;
+}
+
+// ---- one instance, two output types ----
+// A run after a run of another output type, in ONE instance of the
+// library: what it writes is what the same run writes in an instance of
+// its own. (The classes of the transformation are bound by a switch of
+// the process; a run of pages switched it off, and nothing on again.)
+async function two_types(what) {
+  const work = to_wasi(resolve(own));
+  const env = environment({ DAZZLE_FONTS: '' });
+  const runs = [
+    ['-t', 'sgml', '-o', 'types.out', '-d', 'types.dsl', 'numbers.sgml'],
+    ['-t', 'canvas', '-o', 'types.out', '-d', 'numbers.dsl', 'numbers.sgml'],
+    ['-t', 'sgml', '-o', 'types.out', '-d', 'types.dsl', 'numbers.sgml'],
+    ['-t', 'fot', '-o', 'types.out', '-d', 'types.dsl', 'numbers.sgml'],
+    ['-t', 'xml', '-o', 'types.out', '-d', 'types.dsl', 'numbers.sgml'],
+    ['-t', 'canvas', '-o', 'types.out', '-d', 'numbers.dsl', 'numbers.sgml'],
+    ['-t', 'sgml-html', '-o', 'types.out', '-d', 'types.dsl', 'numbers.sgml'],
+  ];
+  const files = disk_files();
+  const one = new Engine(module, { env, cwd: work, files });
+  let n = 0;
+  for (const args of runs) {
+    const own_files = disk_files();
+    const alone = await new Engine(module, { env, cwd: work, files: own_files }).run(args);
+    const after = await one.run(args);
+    n++;
+    const where = `${what}, run ${n} (${args.slice(0, 2).join(' ')})`;
+    if (alone.status !== 0) { fail(`${where}: an instance of its own answered ${alone.status} ${alone.stderr.slice(0, 200)}`); return null; }
+    if (after.status !== alone.status || after.stderr !== alone.stderr) { fail(`${where}: answered ${after.status} ${after.stderr.slice(0, 200)}`); return null; }
+    const wrote = files.text(`${work}/types.out`), wanted = own_files.text(`${work}/types.out`);
+    if (!wanted || wanted.length < 40) { fail(`${where}: an instance of its own wrote nothing to compare with`); return null; }
+    if (wrote !== wanted) { fail(`${where}: wrote ${JSON.stringify(wrote.slice(0, 80))} where an instance of its own writes ${JSON.stringify(wanted.slice(0, 80))}`); return null; }
+  }
+  if (one.instances !== 1) { fail(`${what}: the runs took ${one.instances} instances`); return null; }
+  return { runs: n };
+}
+
+// ---- a stylesheet for which no builder is kept ----
+// indirect.dsl has an indirect sosofo in the head of its pages: the
+// document is run a second time when the pages are known, and the
+// session keeps no builder. A key and a change are answered 'whole' and
+// change nothing; the setting behind each says no page.
+async function unkept(what) {
+  const text = readFileSync(join(resolve(own), 'numbers.sgml'), 'utf8');
+  const work = to_wasi(resolve(own));
+  const env = environment({ DAZZLE_FONTS: '' });
+  const files = disk_files();
+  const session = new Session(module, { env, cwd: work, files, reserve: 8 << 20 });
+  const args = ['-t', 'canvas', '--origins', '--apart', '-o', 'indirect.session.json', '-d', 'indirect.dsl', 'indirect.session.sgml'];
+  files.write(`${work}/indirect.session.sgml`, encoder.encode(text));
+  const first = await session.set(args);
+  if (first.status !== 0 || first.count !== 2) { fail(`${what}: the document is not set in two pages (${first.status}, ${first.count} pages, ${String(first.stderr).slice(0, 200)})`); return null; }
+  const said = JSON.parse(decoder.decode(session.pages[1])).ops.filter(op => op[0] === 'text').map(op => op[6]).join('');
+  if (!said.startsWith('page2of2')) { fail(`${what}: the second page does not begin with "page 2 of 2" (${said})`); return null; }
+  const before = session.pages.map(page => decoder.decode(page));
+  // the first paragraph: doc 0, sec 1, p 2
+  const typed = await session.type(2, 0, 3, 'once');
+  if (typed.status !== 'whole') { fail(`${what}: a key was answered ${JSON.stringify(typed.status)} ${String(typed.stderr).slice(0, 200)}, not 'whole'`); return null; }
+  if (session.pages.some((page, i) => decoder.decode(page) !== before[i])) { fail(`${what}: a key that was not set changed the pages held`); return null; }
+  const again = await session.set(args);
+  if (again.status !== 0 || again.changed.length !== 0) { fail(`${what}: the setting behind the key answered ${again.status} and said ${again.changed.length} pages of a document that is the same`); return null; }
+  const changed = await session.change(args, { parent: 1, at: 2, was: 1, now: 1 });
+  if (changed.status !== 'whole') { fail(`${what}: a change was answered ${JSON.stringify(changed.status)}, not 'whole'`); return null; }
+  files.write(`${work}/indirect.session.sgml`, encoder.encode(text.replace('<p>one</p>', '<p>once</p>')));
+  const last = await session.set(args);
+  if (last.status !== 0 || last.changed.length !== 1 || last.changed[0][0] !== 0) { fail(`${what}: the setting of the document changed answered ${last.status} and said the pages ${last.changed.map(([number]) => number + 1).join(' ')}`); return null; }
+  return { keys: 1, changes: 1 };
+}
+
+// ---- what a run in pieces says of a mistake ----
+// The pieces of a session's run say what a whole run says, on the message
+// stream: no specification named (the piece that prepares printed a line
+// of its own on the standard output), and a file of --locations that
+// cannot be written -- which a whole run meets before the document is
+// read and a piece when the pages are set (it named the page
+// description's file).
+async function mistaken(what) {
+  const text = readFileSync(join(resolve(own), 'numbers.sgml'), 'utf8');
+  const work = to_wasi(resolve(own));
+  const env = environment({ DAZZLE_FONTS: '' });
+  const files = disk_files();
+  files.write(`${work}/mistaken.session.sgml`, encoder.encode(text));
+  const session = new Session(module, { env, cwd: work, files, reserve: 8 << 20 });
+  const bare = await session.set(['-t', 'canvas', '--origins', '--apart', '-o', 'mistaken.session.json', 'mistaken.session.sgml']);
+  if (bare.status !== 1 || bare.stdout !== '' || !/:E: no DSSSL specification: use -d to specify\n$/.test(bare.stderr))
+    { fail(`${what}: without -d the session answered ${bare.status}, ${JSON.stringify(bare.stdout)} on the standard output and ${JSON.stringify(bare.stderr)}`); return null; }
+  const nowhere = await session.set(['-t', 'canvas', '--origins', '--apart', '-o', 'mistaken.session.json', '--locations', 'no-such-directory/places.json', '-d', 'numbers.dsl', 'mistaken.session.sgml']);
+  if (nowhere.status !== 1 || !/:E: cannot open output file "no-such-directory\/places\.json" \(/.test(nowhere.stderr) || nowhere.stderr.includes('mistaken.session.json'))
+    { fail(`${what}: with a file of --locations that cannot be written the session answered ${nowhere.status} and ${JSON.stringify(nowhere.stderr)}`); return null; }
+  // ... and the session is good for a setting behind both
+  const good = await session.set(['-t', 'canvas', '--origins', '--apart', '-o', 'mistaken.session.json', '-d', 'numbers.dsl', 'mistaken.session.sgml']);
+  if (good.status !== 0 || good.count !== 1) { fail(`${what}: the setting behind the two mistakes answered ${good.status}`); return null; }
+  return { said: 2 };
+}
+
 // ---- the memory over many changes ----
 // sections.sgml with its document type in a file beside it, and in that
 // file 2000 elements more, none of them in the document: reading such a
@@ -766,14 +923,18 @@ const changed_poisoned = changed ? await changes(Math.min(count, 30), { SCALY_PO
 const foot = changed_poisoned ? await footnotes(Math.max(60, Math.floor(count * 0.8)), {}, 'footnotes') : null;
 const foot_poisoned = foot ? await footnotes(Math.min(count, 30), { SCALY_POISON: '1' }, 'footnotes with released pages overwritten') : null;
 const held_line = foot_poisoned ? await bound('a sequence in which no line ends') : null;
-const lasting = held_line ? await long(Math.max(20, count >> 1), 32 << 20, 32 << 20, 'many changes') : null;
+const counted = held_line ? await numbered('numbers') : null;
+const typed_twice = counted ? await two_types('two output types in one instance') : null;
+const not_kept = typed_twice ? await unkept('a stylesheet with an indirect sosofo') : null;
+const told = not_kept ? await mistaken('a mistake said by a run in pieces') : null;
+const lasting = told ? await long(Math.max(20, count >> 1), 32 << 20, 32 << 20, 'many changes') : null;
 const growing = lasting ? await long(Math.max(20, count >> 1), 32 << 20, 0, 'many changes without room for what they leave') : null;
 
 if (changed && changed.moved === 0) fail('changes: no page was left unsaid for the indexes of its elements alone');
 if (changed && changed.resumed !== changed.deep) fail(`changes: ${changed.deep} were in a part, and ${changed.resumed} of them were set without the rules of what the part is in`);
 if (foot && (foot.moved === 0 || foot.in_note === 0 || foot.changes === 0)) fail(`footnotes: ${foot.moved} footnotes went to another page with a key, ${foot.in_note} keys in a footnote and ${foot.changes} changes were set from what was kept`);
-if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned || !foot || !foot_poisoned || !held_line || !lasting || !growing) {
+if (failures.length > 0 || !plain || !poisoned || !changed || !changed_poisoned || !foot || !foot_poisoned || !held_line || !counted || !typed_twice || !not_kept || !told || !lasting || !growing) {
   for (const f of failures) console.log('dazzle (session): FAIL ' + f);
   process.exit(1);
 }
-console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten; ${foot.steps} keys and changes in a document with footnotes at the foot of its ${foot.pages_held} pages -- ${Object.entries(foot.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, ${foot.keys} keys set from what was kept and ${foot.changes} changes with it, ${foot.whole} set whole, each time the pages a whole run sets, a footnote on another page behind a key ${foot.moved} times, up to ${foot.most} parts of footnotes and ${foot.parted} footnotes parted; ${foot_poisoned.steps} more with released pages overwritten; ${held_line.keys} keys before and in a sequence in which no line ends (inhibit-line-breaks?), ${held_line.kept} set from what was kept, the pages those of a whole run; ${lasting.changes} changes beside a document type of 2000 declarations, each taking the one the run before read: ${(lasting.left / Math.max(1, lasting.changes - lasting.whole) / (1 << 20)).toFixed(1)} MB left behind a change where a setting takes ${(growing.took / (1 << 20)).toFixed(0)}, the document set whole by the session ${lasting.whole} times, the memory the ${(lasting.memory / (1 << 20)).toFixed(0)} MB it was and no stylesheet read; ${growing.changes} more without room for what they leave: set whole ${growing.whole} times and each a new instance, never more than ${(growing.memory / (1 << 20)).toFixed(0)} MB)`);
+console.log(`dazzle (session): PASS (${documents} documents set ${settings} times, their pages apart the page descriptions, the stylesheet read ${read} times; ${plain.keys} keys in a document of ${plain.pages_held} pages: ${plain.kept} set from what was kept -- ${Object.entries(plain.by).map(([name, n]) => `${n} in ${name}`).join(', ')} --, ${(plain.pages / plain.kept).toFixed(1)} pages other a key, each time the pages a whole run sets but for the string made of the title (${plain.title} keys), ${plain.whole} not to be had and set whole; ${poisoned.keys} more with released pages overwritten; ${changed.changes} changes that are more than text -- ${Object.entries(changed.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, each set with what was kept: ${changed.exact} times the pages a whole run sets, ${changed.numbers} times but for the numbers of the notes behind a note that came or went, ${changed.whole} set whole, ${changed.resumed} of the ${changed.deep} in a part without a rule of what that part is in evaluated, ${(changed.pages / Math.max(1, changed.changes - changed.whole)).toFixed(1)} pages said a change and ${(changed.moved / Math.max(1, changed.changes - changed.whole)).toFixed(1)} not said where elements came or went -- moved by the session, and ${changed.keys} keys behind them from what was kept then; ${changed_poisoned.changes} more with released pages overwritten; ${foot.steps} keys and changes in a document with footnotes at the foot of its ${foot.pages_held} pages -- ${Object.entries(foot.by).map(([name, n]) => `${n} ${name}`).join(', ')} --, ${foot.keys} keys set from what was kept and ${foot.changes} changes with it, ${foot.whole} set whole, each time the pages a whole run sets, a footnote on another page behind a key ${foot.moved} times, up to ${foot.most} parts of footnotes and ${foot.parted} footnotes parted; ${foot_poisoned.steps} more with released pages overwritten; ${held_line.keys} keys before and in a sequence in which no line ends (inhibit-line-breaks?), ${held_line.kept} set from what was kept, the pages those of a whole run; ${counted.changes} changes in a document whose paragraphs say their numbers, each set with what was kept and the numbers those of a whole run; ${typed_twice.runs} runs of four output types in one instance, each writing what an instance of its own writes; a key and a change in a document set with an indirect sosofo answered 'whole'; ${told.said} mistakes said by a run in pieces as a whole run says them; ${lasting.changes} changes beside a document type of 2000 declarations, each taking the one the run before read: ${(lasting.left / Math.max(1, lasting.changes - lasting.whole) / (1 << 20)).toFixed(1)} MB left behind a change where a setting takes ${(growing.took / (1 << 20)).toFixed(0)}, the document set whole by the session ${lasting.whole} times, the memory the ${(lasting.memory / (1 << 20)).toFixed(0)} MB it was and no stylesheet read; ${growing.changes} more without room for what they leave: set whole ${growing.whole} times and each a new instance, never more than ${(growing.memory / (1 << 20)).toFixed(0)} MB)`);

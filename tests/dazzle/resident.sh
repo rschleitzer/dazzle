@@ -11,6 +11,11 @@
 # tests/dazzle/pdf, the memory, a failed run and a dropped instance. ROUNDS
 # sets another number of rounds.
 #
+# The verdict on the memory does not depend on the shell this is started
+# from: the test gives the instances it measures their SCALY_POISON itself
+# (resident.mjs says why), so it is the same started by itself and under
+# tests/run.sh.
+#
 # Needs a wasi-sdk and node; SKIPPED by name without either.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -4,7 +4,10 @@
 # reference C++ onsgmls.
 #
 #   tests/sgml/coding/run.sh [binary]        default: /tmp/scaly-onsgmls
-#   tests/sgml/coding/run.sh --bless [bin]   re-mint expected.txt from onsgmls
+#   tests/sgml/coding/run.sh --bless [bin]   re-mint expected.txt from the
+#                                            original's onsgmls (default: the
+#                                            one on the PATH); the port's own
+#                                            program is refused
 #
 # WHY a matrix and not corpus entries: the coding system is chosen by the
 # ENVIRONMENT (SP_CHARSET_FIXED / SP_ENCODING / SP_BCTF), so the interesting
@@ -34,15 +37,23 @@
 # mojibake and, at odd byte length, cannot be opened at all), pushes its own
 # MESSAGE TABLE through it (the getMessageText override — `%1` is never
 # substituted) and encodes STDERR through it (makeStdErr). We do NOT reproduce
-# that (Ralf, 2026-08-01: no dependency on a bug). Pinned separately in
-# ./deviation.sh, whose golden is OUR behaviour.
+# that (no dependency on a bug). Pinned separately in ./deviation.sh, whose
+# golden is OUR behaviour.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 BLESS=0
 if [ "${1:-}" = "--bless" ]; then BLESS=1; shift; fi
-BIN="${1:-/tmp/scaly-onsgmls}"
+BIN="${1:-}"
 cd "$ROOT"
+if [ "$BLESS" -eq 1 ]; then
+  [ -n "$BIN" ] || BIN="$(command -v onsgmls || true)"
+  [ -n "$BIN" ] && [ -x "$BIN" ] || { echo "coding: --bless needs the original's onsgmls (none named, none on the PATH)"; exit 2; }
+  # shellcheck disable=SC1091
+  . "$HERE/../../original.sh"
+  refuse_port "$BIN" "tests/sgml/coding/run.sh --bless"
+fi
+[ -n "$BIN" ] || BIN=/tmp/scaly-onsgmls
 # shellcheck disable=SC1091
 . "$HERE/../../platform.sh" || exit 1
 set -u

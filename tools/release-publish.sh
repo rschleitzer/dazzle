@@ -8,7 +8,7 @@
 #   <dist>      what was made, each file with its checksum beside it: the
 #               archives of tools/release.sh, the packages of
 #               tools/release-vsix.sh, and of a whole run the web package
-#               and the book
+#               and the three books of The dazzle Book (tools/release-book.sh)
 #   <proofs>    a file proved-<system> for each archive that was installed
 #               and used on a machine that built nothing
 #               (tests/release/proof.mjs): the line of that archive's
@@ -16,7 +16,7 @@
 #   --without   systems the release may be laid out without, where one was
 #               not built and proved; the release says which it has not
 #   --only      hand these systems in to the release that is there, and
-#               nothing else: no web package, no book
+#               nothing else: no web package, no books
 #
 # What it needs: gh, with a token that may write the repository's releases
 # (GH_TOKEN), and sha256sum or shasum.
@@ -25,8 +25,9 @@
 #   - A system is laid out when its archive is the one a proof installed,
 #     and then with the extension's package for it. One that is not stops
 #     the script before anything is written, unless --without names it.
-#   - A whole run lays out the web package, the book and the extension's
-#     package without a program as well; without those, nothing.
+#   - A whole run lays out the web package, the three books and the
+#     extension's package without a program as well; without those,
+#     nothing.
 #   - A release is made as a prerelease and stays one while files are hung
 #     on it. A release that is out is only added to: a file that hangs on
 #     it is never replaced, whatever this run made of that name. So a
@@ -42,6 +43,10 @@
 set -eu
 
 SYSTEMS="darwin-arm64 darwin-x86_64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
+# the books of the set, by what the xml:id of each has behind "book-"
+# (tools/release-book.sh has the same list, and refuses a book of the set
+# that is not in it)
+BOOKS="install user developer"
 TAG=""; SHA=""; REPO=""; ONLY=""; WITHOUT=""; DIST=""; PROOFS=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -81,6 +86,7 @@ take() { # a file of this run, held against the checksum beside it
   cp "$DIST/$1" "$DIST/$1.sha256" "$UP/"
 }
 archive_of() { case "$1" in windows-*) echo "dazzle-$TAG-$1.zip" ;; *) echo "dazzle-$TAG-$1.tar.gz" ;; esac; }
+books() { for book in $BOOKS; do printf '%s\n' "dazzle-$TAG-$book.pdf"; done; }
 # what Visual Studio Code calls the system (tools/release-vsix.sh)
 target_of() {
   case "$1" in
@@ -115,7 +121,7 @@ for system in ${ONLY:-$SYSTEMS}; do
   fi
 done
 if [ -z "$ONLY" ]; then
-  for one in "dazzle-$TAG-web.tar.gz" "dazzle-book-$TAG.pdf" "$(ls "$DIST" | package_in "" || true)"; do
+  for one in "dazzle-$TAG-web.tar.gz" $(books) "$(ls "$DIST" | package_in "" || true)"; do
     take "$one" || fail "${one:-the package of the extension without a program} is not here"
   done
   ls "$UP" | grep -E "^dazzle-$TAG-(darwin|linux|windows)-" > /dev/null || fail "no system was built and proved: nothing is laid out"
@@ -182,7 +188,7 @@ for system in $SYSTEMS; do
 done
 has="${has%,}"; has="${has# }"; lacks="${lacks%,}"
 [ -n "$has" ] || fail "the release has no system"
-for one in "dazzle-$TAG-web.tar.gz" "dazzle-book-$TAG.pdf"; do
+for one in "dazzle-$TAG-web.tar.gz" $(books); do
   grep -x -F "$one" "$W/names" > /dev/null || fail "the release has no $one"
 done
 [ -n "$(package_in "" < "$W/names" || true)" ] || fail "the release has no package of the extension without a program"
@@ -206,7 +212,7 @@ cat "$W/SHA256SUMS"
   echo "irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex"
   echo '```'
   echo
-  echo "Both put the programs under one directory of your own, ask for no administrator rights, check the archive against its checksum, and take it all away again on request; \`--version $TAG\` (\`DAZZLE_VERSION\` on Windows) asks for this release. The programs are not signed: the README says what that means under \"Install\"."
+  echo "Both put the programs under one directory of your own, ask for no administrator rights, check the archive against its checksum, and take it all away again on request; \`--version $TAG\` (\`DAZZLE_VERSION\` on Windows) asks for this release. The programs are not signed: the book Installation says what that means, and the README under \"Install\"."
   if [ -n "$lacks" ]; then
     echo
     echo "**Not in this release yet:**$lacks. It was not built and proved when the release was laid out -- most often no machine to build it on was to be had -- and is handed in. Until then the installation script finds no archive for that system here: \`--version <the release before>\` takes an older one, and the README says how the programs are built from the sources."
@@ -215,7 +221,7 @@ cat "$W/SHA256SUMS"
   echo "- \`dazzle-$TAG-<system>\`: the three programs for one system ($has), with the licence, \`xml.dcl\` and the catalog and DTDs that read a stylesheet. \`dazzle -v < /dev/null\` says this build's day and commit (without the redirection it goes on to read a document)."
   echo "- \`dazzle-$TAG-web.tar.gz\`: the programs as WebAssembly, with the modules that keep them in a web page; its README says how a page takes them in."
   echo "- \`dsssl-<version>-<target>.vsix\`: the extension for Visual Studio Code with the programs of one system in it (\`code --install-extension <file>\`); \`dsssl-<version>.vsix\` has none and starts those on the PATH."
-  echo "- \`dazzle-book-$TAG.pdf\`: The dazzle Book, set by this engine on Linux, in the Liberation fonts."
+  echo "- \`dazzle-$TAG-install.pdf\`, \`dazzle-$TAG-user.pdf\`, \`dazzle-$TAG-developer.pdf\`: The dazzle Book, its three books -- Installation, the User's Guide, the Developer's Guide --, each set by this engine on Linux, in the Liberation fonts."
   echo "- \`SHA256SUMS\`: the checksums of all of them."
 } > "$W/notes.md"
 gh release edit "$TAG" --repo "$REPO" --notes-file "$W/notes.md"

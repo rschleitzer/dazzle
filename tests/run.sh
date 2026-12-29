@@ -33,8 +33,16 @@
 #                  stylesheet read once, keys set from what the engine kept
 #                  -- each against a run of the whole document
 #                  (tests/dazzle/session.sh; SKIPS as dazzle-wasm does)
+#   generated      the tables nobody wrote are what their scripts write:
+#                  the message tables, the names of characters, the files
+#                  the program carries (tests/generated.sh; SKIPS without
+#                  python)
 #   release-layout  the two scripts that plan a release and lay it out, against
 #                  a stand-in for the hub (tests/release/layout.sh)
+#   release-versions  a package's next version: the directory, every
+#                  declaration and the number a program says for itself, in a
+#                  scratch repository (tests/release/versions.sh; SKIPS
+#                  without git)
 #   dazzle-long    a long document and a long session, with the stylesheets
 #                  for DocBook the book is set with: a key in a book of a
 #                  hundred pages lays out its chapter, not the book, and
@@ -58,6 +66,9 @@
 #   opensp         the parser's self-tests (tests/opensp/run.sh, `scaly test`)
 #   cmscratch      the content-model scratch arena (tests/sgml/cmscratch/run.sh)
 #   quiet          onsgmls -s: no ESIS, the same messages (tests/sgml/quiet/run.sh)
+#   recorded       an expected result is recorded from the original: the
+#                  corpus driver and the matrix suites refuse the port's own
+#                  program as a recorder (tests/sgml/recorded/run.sh)
 #   sgml-wasm      the SGML corpus against the parser as a web page runs it:
 #                  built for wasm32-wasip1, under the page's WASI host
 #                  (tests/sgml/wasm.sh; SKIPS without a wasi-sdk or a node that starts)
@@ -127,7 +138,9 @@ step dazzle-wasm env SCALY_POISON=1 tests/dazzle/wasm.sh
 step dazzle-resident env SCALY_POISON=1 tests/dazzle/resident.sh
 step dazzle-session tests/dazzle/session.sh
 step dazzle-long tests/dazzle/long.sh
+step generated tests/generated.sh
 step release-layout tests/release/layout.sh
+step release-versions tests/release/versions.sh
 step dazzle-origins env SCALY_POISON=1 tests/dazzle/origins.sh
 step dazzle-page tests/dazzle/page.sh
 step dssslls tests/lsp/run.sh
@@ -144,6 +157,7 @@ if step onsgmls-build tests/sgml/build-onsgmls.sh "$LOG/onsgmls"; then
   step opensp tests/opensp/run.sh
   step cmscratch tests/sgml/cmscratch/run.sh "$LOG/onsgmls"
   step quiet tests/sgml/quiet/run.sh "$LOG/onsgmls"
+  step recorded tests/sgml/recorded/run.sh "$LOG/onsgmls"
 else
   step opensp tests/opensp/run.sh
 fi

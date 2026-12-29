@@ -36,6 +36,13 @@
 //  - a run of an element IS that element's characters at the run's offset --
 //    the text of the operation one for one, and nothing but white space
 //    where the run is a space;
+//  - a blank beside a zero width space is a blank: set, once, with its own
+//    place, in the same text as the zero width space or in the next
+//    (origins/spaces.sgml); and an area in a line is a box, a run of no
+//    characters as wide as the area, its text lines of their own;
+//  - the page of an element that is marked where its content takes a
+//    paragraph (a cell made by the rule of its row) is known without the
+//    origins as with them (origins/cells.sgml says it in its last line);
 //  - a mark names an element of the document, and says where it begins
 //    among the lines of its page: in one of them, or before one -- the
 //    marks in the order the page is read in;
@@ -48,6 +55,10 @@
 //    the page has no room for is marked under the last line, with an
 //    eleventh number, 1 -- and the same paragraph with a letter in it is
 //    the first line of a page more;
+//  - what sets nothing at the end of an area that is filled by itself --
+//    an included-container-area, the region of a port that is not the
+//    principal one -- is marked in that area, under its last line
+//    (origins/held.sgml);
 //  - a line kept as it is that was broken (lines: 'asis-wrap) has
 //    asis-wrap-char at its end as text of the stylesheet's -- a run of no
 //    element --, the line behind it begins asis-wrap-indent in, and a
@@ -102,7 +113,7 @@ if (!work) {
 const DOCUMENTS = [
   [fixtures, 'book', ''], [fixtures, 'goto', ''], [fixtures, 'fonts', 'fonts'], [fixtures, 'kern', 'fonts'],
   [fixtures, 'svg', 'fonts'], [fixtures, 'math', 'mathfonts'], [fixtures, 'footnotes', ''], [origins, 'all', ''], [origins, 'cells', ''],
-  [origins, 'rules', ''], [origins, 'ends', ''], [fixtures, 'wraps', ''], [fixtures, 'names', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
+  [origins, 'rules', ''], [origins, 'ends', ''], [origins, 'held', ''], [origins, 'spaces', ''], [fixtures, 'wraps', ''], [fixtures, 'names', ''], [fixtures, 'keeps', ''], [fixtures, 'boxes', ''], [fixtures, 'tables', ''],
 ];
 const SPACE = new Set([0x20, 0x09, 0x0A, 0x0D, 0x200B]);
 // the elements of origins/all.sgml that its stylesheet makes paragraphs for
@@ -133,6 +144,9 @@ let word_glyphs = 0, name_places = 0, before_places = 0;
 // the elements of origins/ends.sgml marked on the page of their chapter,
 // and the paragraphs without content there that say their line has no room
 let ends_marked = 0, no_room = 0;
+// the elements of origins/held.sgml that set nothing at the end of an area
+// filled by itself, marked in it
+let held_marked = 0;
 // the parts of footnotes at the foot of pages, and the footnotes that have more than one
 let note_parts = 0, parted = 0;
 // the rules said, how often one was come to in another way, and the runs that say a rule of their own
@@ -524,6 +538,29 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       });
     });
   }
+  if (name === 'held') {
+    // What sets nothing at the end of an area that is filled by itself --
+    // an included-container-area, the region of a port that is not the
+    // principal one -- is marked in that area, once, under its last line:
+    // nothing of the area is set behind it that could take the mark (the
+    // marks were dropped, and the page said nothing of the elements).
+    const page = doc.pages[0];
+    const mark_of = e => page.marks.filter(m => m[0] === e);
+    const line_of = e => page.lines.find(l => l[6] === e);
+    for (const holder of ['side', 'box']) {
+      const at = names.indexOf(holder), filled = line_of(at + 1);
+      if (doc.pages.length !== 1 || !filled || names.slice(at + 1, at + 4).join(' ') !== 'p p a') { fail(`held: the ${holder} is not a line and two elements that set nothing on one page`); continue; }
+      for (const e of [at + 2, at + 3]) {
+        const marks = mark_of(e);
+        // (under the line of the area, at its left edge, and not as far
+        // down as the line behind the area)
+        if (marks.length !== 1 || marks[0][1] !== filled[0] || marks[0][2] < filled[1] + filled[3] || marks[0][2] > filled[1] + filled[3] + 13000)
+          fail(`held: element ${e} (${names[e]}), which sets nothing at the end of the ${holder}, is marked ${JSON.stringify(marks)}; the line of the ${holder} is ${JSON.stringify(filled.slice(0, 5))}`);
+        else if ((names[e] === 'p') !== (marks[0].length === 10)) fail(`held: the mark of element ${e} (${names[e]}) says ${JSON.stringify(marks[0].slice(6))}`);
+        else held_marked++;
+      }
+    }
+  }
   if (name === 'ends') {
     // What sets nothing at the end of a page sequence -- a paragraph
     // without content, an element whose rule makes nothing -- is marked
@@ -673,6 +710,41 @@ for (const [dir, name, fonts] of DOCUMENTS) {
       }
     if (!under) fail('cells: no mark of the paragraph without content in a cell');
   }
+  if (name === 'spaces') {
+    // A blank between two characters that are no white space is set,
+    // once, whatever the two are -- a zero width space before it is none
+    // of the blank's kind, and no run of white space with it; and the
+    // zero width space has its own place. (The fifth paragraph has the
+    // blank in one text and the zero width space in the next.)
+    const WHITE = new Set([0x20, 0x09, 0x0A, 0x0D]);
+    let blanks = 0, beside = 0;
+    elements.forEach((own, element) => own.forEach((c, offset) => {
+      const n = set.get(element + ':' + offset) || 0;
+      if (c === 0x200B && n !== 1) fail(`spaces: the zero width space at ${offset} of element ${element} has ${n} places`);
+      if (c !== 0x20 || offset === 0 || offset === own.length - 1 || WHITE.has(own[offset - 1]) || WHITE.has(own[offset + 1])) return;
+      blanks++;
+      if (own[offset - 1] === 0x200B || own[offset + 1] === 0x200B) beside++;
+      if (n !== 1) fail(`spaces: the blank at ${offset} of element ${element} (${names[element]}), between U+${own[offset - 1].toString(16)} and U+${own[offset + 1].toString(16)}, has ${n} places`);
+    }));
+    if (blanks < 10 || beside < 4) fail(`spaces: ${blanks} blanks between two characters, ${beside} of them beside a zero width space`);
+    // "zero width" is as wide with a zero width space before or behind
+    // its blank, and wider by a blank with one between two blanks
+    const widths = doc.pages[0].lines.filter(line => line[6] >= 1 && line[6] <= 4).map(line => line[5].reduce((end, r) => Math.max(end, r[0] + r[1]), 0) - line[0]);
+    if (widths.length !== 4 || widths[1] !== widths[0] || widths[2] !== widths[0] || !(widths[3] > widths[0])) fail(`spaces: the four lines of "zero width" are ${widths.join(', ')} wide`);
+    // An area in a line is a box: a run of no characters and no element,
+    // as wide as the area, in the line of the paragraph it stands in --
+    // and what the area holds is lines of its own, of the paragraph made
+    // in it, every character once.
+    const box = names.indexOf('box'), holder = box - 1;
+    const boxes = doc.pages.flatMap(page => page.lines).filter(line => line[6] === holder).flatMap(line => line[5]).filter(r => r[2] === -1 && r[4] === 0);
+    if (boxes.length !== 1 || boxes[0][5] !== -1 || boxes[0][6] !== 0 || boxes[0][1] !== 70866) fail(`spaces: the area in a line is said as ${JSON.stringify(boxes)}, not as one run of no characters 70866 wide`);
+    const inside = doc.pages.flatMap(page => page.lines).filter(line => line[5].some(r => r[5] === box));
+    if (inside.length !== 1 || !(inside[0][0] >= boxes[0]?.[0] && inside[0][0] + inside[0][2] <= boxes[0]?.[0] + boxes[0]?.[1] + 1)) fail(`spaces: the text of the area in a line stands in ${inside.length} lines, at ${JSON.stringify(inside.map(line => line.slice(0, 4)))}, and its box at ${JSON.stringify(boxes[0]?.slice(0, 2))}`);
+    elements.forEach((own, element) => own.forEach((c, offset) => {
+      const n = set.get(element + ':' + offset) || 0;
+      if (!SPACE.has(c) ? n !== 1 : n > 1) fail(`spaces: character ${offset} of element ${element} (U+${c.toString(16)}) is set ${n} times`);
+    }));
+  }
   if (name !== 'all') continue;
   // every character once
   elements.forEach((own, element) => own.forEach((c, offset) => {
@@ -705,6 +777,7 @@ if (parted < 2) { console.log(`dazzle-origins: FAIL ${parted} footnotes stand in
 if (wrap_glyphs < 12 || wrap_indents < 12) { console.log(`dazzle-origins: FAIL ${wrap_glyphs} lines of a listing with the stylesheet's character at their end, ${wrap_indents} indented behind a line that was broken`); process.exit(1); }
 if (word_glyphs < 19 || name_places < 30 || before_places < 3) { console.log(`dazzle-origins: FAIL ${word_glyphs} lines that end in a word with the stylesheet's character behind it, ${name_places} lines that end behind a character a name may be broken behind, ${before_places} before one`); process.exit(1); }
 if (no_room !== 1) { console.log(`dazzle-origins: FAIL ${no_room} paragraphs without content say that their line has no room on their page`); process.exit(1); }
+if (held_marked !== 4) { console.log(`dazzle-origins: FAIL ${held_marked} of 4 elements that set nothing at the end of an area filled by itself are marked in it`); process.exit(1); }
 if (ends_marked === 0) { console.log('dazzle-origins: FAIL nothing is marked at the end of a page sequence'); process.exit(1); }
 if (said_empty === 0 || like_seen === 0) { console.log(`dazzle-origins: FAIL ${said_empty} marks of paragraphs that set nothing say how they would set their text, ${like_seen} of them beside a line of a paragraph like them`); process.exit(1); }
-console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${wrap_glyphs} lines of a listing that were broken with the stylesheet's character at their end, no character of the document, and ${wrap_indents} lines indented behind one that was broken; ${word_glyphs} lines that end in a word parted for its width with the stylesheet's character at their end, ${name_places} that end behind a character a name may be broken behind and ${before_places} before one, with nothing put in; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);
+console.log(`dazzle-origins: PASS (${DOCUMENTS.length} documents, ${total_lines} lines, ${moded_lines} of them of a paragraph made in a mode, ${total_runs} runs, ${total_characters} characters of the documents at their place; ${said_how} marks in a line say how their element sets its text, ${said_empty} marks of paragraphs that set nothing how they would, as a line of a paragraph like them has it (${like_seen}); ${ends_marked} elements marked on the last page of their page sequence, what sets nothing at its end among them, ${no_room} paragraph without content behind a full page marked there and saying that its line has no room; ${held_marked} elements that set nothing at the end of an included-container-area and of a port's region marked in it; ${wrap_glyphs} lines of a listing that were broken with the stylesheet's character at their end, no character of the document, and ${wrap_indents} lines indented behind one that was broken; ${word_glyphs} lines that end in a word parted for its width with the stylesheet's character at their end, ${name_places} that end behind a character a name may be broken behind and ${before_places} before one, with nothing put in; ${note_parts} parts of footnotes at the foot of their pages, ${parted} footnotes in two; ${rules_said} rules said by the pages that name them, come to in ${taken_said} ways, ${runs_by} runs set by another rule than their line's)`);

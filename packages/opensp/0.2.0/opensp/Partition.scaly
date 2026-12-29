@@ -2,240 +2,348 @@ use scaly.memory.Page
 use scaly.containers.Array
 use opensp.StringC.StringC
 use opensp.ISet.ISet
+use opensp.XcharMap.XcharMap
+use opensp.SubstTable.SubstTable
 
-; Partition — the character equivalence-code map (Partition.cs). The scanner
-; never indexes its trie by raw character (that would need a 2^16+ wide array);
-; instead every char that behaves identically to the lexer collapses to one
-; EquivCode. Partition computes the coarsest such classification consistent
-; with (a) each specific delimiter/function char being distinguishable and
-; (b) each required character SET being a union of whole classes.
+; Partition — the character equivalence-code map (Partition.h / Partition.cxx,
+; EquivClass.h). The scanner never indexes its tries by a character: every
+; character that behaves alike to the modes being compiled has one EquivCode.
+; Partition computes the coarsest such classification in which (a) each
+; delimiter or function character given in `chars` is a class by itself and
+; (b) each character set given in `sets` is a union of whole classes.
 ;
-; SCOPE: C++ starts with ONE class spanning 0..charMax (0x10FFFF) and refines it,
-; so EVERY char — including a wide one — lands in a real class and only the
-; end-of-entity sentinel keeps code 0. Refining a 0x110000-wide table per mode
-; would be far too slow here, so this port classifies the 256 8-bit chars
-; INDIVIDUALLY plus ONE extra slot (index 256, `HIGH_SLOT`) standing for every
-; char >= 256.
+; As in C++ it starts with ONE class that holds every character, 0..charMax,
+; and refines it: by each character of `chars` (refine_by_char, folded through
+; the substitution table), then by each set (refine_by_set, which splits every
+; class into the part inside the set and the part outside). The classes are
+; sets of ranges (ISet), so the work is by the number of ranges, not by the
+; number of characters: the name characters of the declaration for XML are
+; some two hundred ranges over forty thousand characters. What comes out is
+; the map from a character to its code (an XcharMap, filled range by range)
+; and for each set the codes of its classes. Code 0 is the end of an entity
+; and no character's.
 ;
-; That single slot is exact, not an approximation: no delimiter, function char or
-; character set of the reference/XML syntax as this port models it reaches beyond
-; 0xFF except sgmlChar (the document character set, which runs to U+FFFD), so all
-; chars >= 256 have identical membership everywhere and C++ would put them in one
-; class anyway. Membership of the slot is probed with CHAR_HIGH_REP rather than
-; special-cased, so the slot simply falls into the "in sgmlChar, in nothing else,
-; not a delimiter" class — the undistinguished-DATA class, shared with e.g. 0xFC.
-; Getting a NONZERO code here is what stops a decoded U+FFFD from being read as
-; the eE sentinel (code 0) and truncating the content.
-;
-; KNOWN GAP (pre-existing, orthogonal): XML's NAMESTRT reaches past 0xFF (192-214,
-; ...); this port's Syntax hardcodes A-Za-z, so a wide char is never a name char.
-; Wide chars in NAMES would need a real wide partition, not just this slot.
-;
-; The equivalence CODE integers are internal labels — any correct refinement
-; produces identical tokenization — so this port uses an O(257) class-id
-; refinement (a `class_of[257]` table split by a distinguisher each round)
-; rather than C++'s interval-list `EquivClass` machinery; the observable
-; result (map + per-set code lists) is the same. Delimiter namecase folding is
-; not applied: delimiters match as spelled (the corpus uses canonical spelling).
+; PORT SHAPE: the list of classes (C++: IList<EquivClass>, linked through the
+; classes) is linked through `next` here too, with the list's own operations
+; (insert at the head, take the head off) written out where they are used, so
+; the codes come out in the order they do in C++ -- the order in which a
+; set's codes are tried decides which of two lexical ambiguities is told
+; first.
 
-; The classification domain: the 256 8-bit chars + one slot for all chars >= 256.
-define N_CHAR8: size_t 256
-define HIGH_SLOT: size_t 256
-define PART_DOMAIN: size_t 257
+; charMax (constant.h): the last Char there is.
+define PARTITION_CHAR_MAX: u32 0x10FFFF
 
-; The representative char used to probe set membership for HIGH_SLOT. U+FFFD is
-; the char the UTF-8 decoder produces for every undecodable byte, and the only
-; Char >= 256 the corpus yields; every set that contains it contains the whole
-; high range (sgmlChar), so probing with it classifies the slot correctly.
-define CHAR_HIGH_REP: u32 0xFFFD
+; RefineResult
+define REFINE_ALL_IN: int 0
+define REFINE_ALL_OUT: int 1
+define REFINE_SOME_IN_SOME_OUT: int 2
+
+; EquivClass (EquivClass.h): the characters of one class, and for which of the
+; sets it lies inside (bit i for set i). `next` is the Link of the IList.
+define EquivClass (cset: ref[ISet], var in_sets: u32, var next: ref[EquivClass]?)
 
 define Partition
 (
-    class_of: Slice[u16]                ; class id per domain slot (0..256)
-    var n_classes: u16                      ; number of classes; codes are class+1
-    n_sets: int                         ; number of input sets
-    set_codes: Slice[ref[Array[u16]]?]       ; per used-set: the EquivCodes in it
+    var max_code_v: u16                     ; maxCode_
+    set_codes: Slice[ref[Array[u16]]?]      ; setCodes_: per set, the codes of its classes
+    map: ref[XcharMap[u16]]                 ; map_: eE gets code 0
 )
 {
-    ; chars = specific chars to distinguish; sets = the n_sets char sets (used
-    ; positions), each a pointer[ISet].
+    ; chars = the characters to tell apart; sets = the n_sets character sets;
+    ; subst = the table general names are folded through (a delimiter is
+    ; recognized in either case where names are folded).
     ; chars is BY VALUE (const ISet<Char>& in C++). A `pointer[ISet]` param
     ; here fails init overload resolution against an ISet-value arg (from
     ; `ISet^host()`), so the construction silently field-fills instead of
-    ; calling init — class_of/set_codes end up null → SEGV. Keep it a value.
-    init(chars: ISet, sets: Slice[ref[ISet]?], n_sets: int)
+    ; calling init. Keep it a value.
+    init(chars: ISet, sets: Slice[ref[ISet]?], n_sets: int, subst: ref[SubstTable])
     {
         let host Page.get(this)
-        this.n_sets := n_sets
-        class_of := allocate_slice[u16](host, PART_DOMAIN)
+        map := XcharMap[u16]^host(0)
 
-        ; in_sets[class] = bitmask of the input-set positions this class lies in
-        let in_sets allocate_slice[u32](host, PART_DOMAIN)
-        let dist allocate_slice[u8](host, PART_DOMAIN)
+        ; IList<EquivClass> classes: one class, every character.
+        var classes: ref[EquivClass]? Partition.new_class(host, 0)
+        classes.cset.add_range(0, PARTITION_CHAR_MAX)
 
-        ; one class over the whole domain (the 8-bit chars + the high slot)
-        var c: size_t 0
-        while c < PART_DOMAIN
-        {
-            class_of.put(c, 0)
-            c := c + 1
-        }
-        in_sets.put(0, 0)
-        n_classes := 1
-
-        ; refine so each specific char is its own class (set_flag 0). The
-        ; distinguished chars are delimiter/function chars — all ASCII, so the
-        ; ranges are tiny, ch never approaches u32 wraparound, and HIGH_SLOT is
-        ; never singled out (no wide char is a delimiter).
         var ci: size_t 0
         while ci < chars.get_count()
         {
-            var ch chars.range_min(ci)
-            let hi chars.range_max(ci)
-            while ch <= hi
+            var min chars.range_min(ci)
+            let max chars.range_max(ci)
+            repeat
             {
-                var k: size_t 0
-                while k < PART_DOMAIN
+                ; refineByChar(&classes, subst[min])
+                let c subst.get(min)
+                var found: ref[EquivClass]? null
+                var iter: ref[EquivClass]? classes
+                while iter <> null
                 {
-                    dist.put(k, 0)
-                    k := k + 1
+                    if iter.cset.contains(c)
+                    {
+                        found := iter
+                        break
+                    }
+                    iter := iter.next
                 }
-                if ch < (N_CHAR8 as u32)
-                    dist.put((ch as size_t), 1)
-                resplit(dist, in_sets, 0)
-                ch := ch + 1
+                if found <> null
+                {
+                    if found.cset.is_singleton() = false
+                    {
+                        found.cset.remove(c)
+                        let single Partition.new_class(host, found.in_sets)
+                        single.cset.add(c)
+                        single.next := classes
+                        classes := single
+                    }
+                }
+                if min = max
+                    break
+                min := min + 1
             }
             ci := ci + 1
         }
 
-        ; refine by each set's membership, tagging the in-part with 1<<i. The
-        ; high slot is probed with CHAR_HIGH_REP (see the header).
         var i: int 0
         while i < n_sets
         {
             let s sets[(i as size_t)] as ref[ISet]
-            var k: size_t 0
-            while k < N_CHAR8
-            {
-                if s.contains(k as u32)
-                    dist.put(k, 1)
-                else
-                    dist.put(k, 0)
-                k := k + 1
-            }
-            if s.contains(CHAR_HIGH_REP)
-                dist.put(HIGH_SLOT, 1)
-            else
-                dist.put(HIGH_SLOT, 0)
-            resplit(dist, in_sets, (1 as u32) << (i as u32))
+            classes := Partition.refine_by_set(host, classes, s, (1 as u32) << (i as u32))
             i := i + 1
         }
 
-        ; build the per-set code lists
+        max_code_v := 0
+
         set_codes := allocate_slice[ref[Array[u16]]?](host, (n_sets as size_t))
         i := 0
         while i < n_sets
         {
-            let arr Array[u16]^host()
-            var cls: u16 0
-            while cls < n_classes
+            set_codes.put((i as size_t), Array[u16]^host())
+            i := i + 1
+        }
+
+        var p: ref[EquivClass]? classes
+        while p <> null
+        {
+            max_code_v := max_code_v + 1
+            i := 0
+            while i < n_sets
             {
-                if ((in_sets[(cls as size_t)] >> (i as u32)) & 1) <> 0
-                    arr.add(cls + 1)
-                cls := cls + 1
+                if (((1 as u32) << (i as u32)) & p.in_sets) <> 0
+                {
+                    let codes set_codes[(i as size_t)] as ref[Array[u16]]
+                    codes.add(max_code_v)
+                }
+                i := i + 1
             }
-            set_codes.put((i as size_t), arr)
+            let n p.cset.get_count()
+            var r: size_t 0
+            while r < n
+            {
+                map.set_range(p.cset.range_min(r), p.cset.range_max(r), max_code_v)
+                r := r + 1
+            }
+            p := p.next
+        }
+
+        ; a character that is folded onto one of `chars` has that one's code.
+        let str Array[u32]^host()
+        ci := 0
+        while ci < chars.get_count()
+        {
+            var min chars.range_min(ci)
+            let max chars.range_max(ci)
+            repeat
+            {
+                var k str.get_length()
+                subst.inverse(min, str)
+                let code map.get(min as i32)
+                while k < str.get_length()
+                {
+                    map.set_char(str[k], code)
+                    k := k + 1
+                }
+                if min = max
+                    break
+                min := min + 1
+            }
+            ci := ci + 1
+        }
+    }
+
+    ; new EquivClass(in)
+    function new_class(host: ref[Page], in_sets: u32) returns ref[EquivClass]
+    {
+        let p &EquivClass^host(ISet^host(), in_sets, null)
+        p
+    }
+
+    ; addUpTo(to, limit, from): the ranges of `source` below `limit`.
+    procedure add_up_to(mutable target: ref[ISet], limit: u32, source: ref[ISet])
+    {
+        let n source.get_count()
+        var i: size_t 0
+        while i < n
+        {
+            let min source.range_min(i)
+            let max source.range_max(i)
+            if (min < limit) = false
+                break
+            if max >= limit
+                target.add_range(min, limit - 1)
+            else
+                target.add_range(min, max)
             i := i + 1
         }
     }
 
-    ; Split every class by `dist` (a 0/1 flag per char): chars with the same
-    ; (old class, dist bit) stay together; the dist-1 part of each class gains
-    ; `set_flag` in its membership mask.
-    procedure resplit(mutable this: Partition, dist: Slice[u8], mutable in_sets: Slice[u32], set_flag: u32)
+    ; refine(set, refiner, inp, outp): is the set all inside `refiner`, all
+    ; outside, or both -- and only in the last case are *inp and *outp the two
+    ; parts. One pass over the ranges of both.
+    procedure refine(cset: ref[ISet], refiner: ref[ISet], mutable inp: ref[ISet], mutable outp: ref[ISet]) returns int
     {
-        let host Page.get(this)
-        let old_n n_classes
-        ; keymap is int (i64), not i32: it holds a -1 sentinel and is tested
-        ; `< 0`. A narrow signed slot read then widened for the compare is
-        ; zero-extended (i32 -1 → 4294967295), so `< 0` never fires and the
-        ; refinement collapses every char to one class. Keep it i64.
-        let keymap allocate_slice[int](host, (old_n as size_t) * 2)
-        let new_in allocate_slice[u32](host, PART_DOMAIN)
-        let new_class allocate_slice[u16](host, PART_DOMAIN)
+        var one_in false
+        var one_out false
+        let n_ref refiner.get_count()
+        let n_set cset.get_count()
 
-        var k: size_t 0
-        while k < ((old_n as size_t) * 2)
+        if n_ref = 0
+            return REFINE_ALL_OUT
+        ; refIter.next(refMin, refMax)
+        var ref_i: size_t 1
+        var ref_min refiner.range_min(0)
+        var ref_max refiner.range_max(0)
+        var set_i: size_t 0
+        while set_i < n_set
         {
-            keymap.put(k, -1)
-            k := k + 1
-        }
-
-        var n_new: u16 0
-        var c: size_t 0
-        while c < PART_DOMAIN
-        {
-            let d dist[c] as size_t
-            let key ((class_of[c]) as size_t) * 2 + d
-            if keymap[key] < 0
+            var set_min cset.range_min(set_i)
+            let set_max cset.range_max(set_i)
+            set_i := set_i + 1
+            while set_min <= set_max
             {
-                keymap.put(key, n_new as int)
-                var flags in_sets[((class_of[c]) as size_t)]
-                if d = 1
-                    flags := flags | set_flag
-                new_in.put((n_new as size_t), flags)
-                n_new := n_new + 1
+                while (ref_max < set_min) and (ref_i < n_ref)
+                {
+                    ref_min := refiner.range_min(ref_i)
+                    ref_max := refiner.range_max(ref_i)
+                    ref_i := ref_i + 1
+                }
+                if (ref_max < set_min) or (set_min < ref_min)
+                {
+                    if one_out = false
+                    {
+                        if one_in
+                            Partition.add_up_to(inp, set_min, cset)
+                        one_out := true
+                    }
+                    if (ref_max < set_min) or (ref_min > set_max)
+                    {
+                        if one_in
+                            outp.add_range(set_min, set_max)
+                        break
+                    }
+                    else
+                    {
+                        if one_in
+                            outp.add_range(set_min, ref_min - 1)
+                        set_min := ref_min
+                    }
+                }
+                else
+                {
+                    if one_in = false
+                    {
+                        if one_out
+                            Partition.add_up_to(outp, set_min, cset)
+                        one_in := true
+                    }
+                    if set_max <= ref_max
+                    {
+                        if one_out
+                            inp.add_range(set_min, set_max)
+                        break
+                    }
+                    else
+                    {
+                        ; refMax < setMax
+                        if one_out
+                            inp.add_range(set_min, ref_max)
+                        ; avoid wrapping round
+                        if ref_max = PARTITION_CHAR_MAX
+                            break
+                        set_min := ref_max + 1
+                    }
+                }
             }
-            new_class.put(c, keymap[key] as u16)
-            c := c + 1
         }
+        if one_in
+        {
+            if one_out
+                return REFINE_SOME_IN_SOME_OUT
+            return REFINE_ALL_IN
+        }
+        REFINE_ALL_OUT
+    }
 
-        c := 0
-        while c < PART_DOMAIN
+    ; refineBySet(classes, set, setFlag): every class is taken off the list
+    ; and put, whole or as its two parts, at the head of the new list -- which
+    ; is answered (C++: classes->swap(newClasses)).
+    procedure refine_by_set(host: ref[Page], mutable classes_in: ref[EquivClass]?, refiner: ref[ISet], set_flag: u32) returns ref[EquivClass]?
+    {
+        var classes: ref[EquivClass]? classes_in
+        var in_class: ref[EquivClass]? Partition.new_class(host, 0)
+        var out_class: ref[EquivClass]? Partition.new_class(host, 0)
+        var new_classes: ref[EquivClass]? null
+        repeat
         {
-            class_of.put(c, new_class[c])
-            c := c + 1
+            let p classes
+            if p = null
+                break
+            if out_class = null
+                out_class := Partition.new_class(host, 0)
+            let how Partition.refine(p.cset, refiner, in_class.cset, out_class.cset)
+            if how = REFINE_SOME_IN_SOME_OUT
+            {
+                in_class.in_sets := p.in_sets | set_flag
+                in_class.next := new_classes
+                new_classes := in_class
+                out_class.in_sets := p.in_sets
+                out_class.next := new_classes
+                new_classes := out_class
+                out_class := null
+                ; in = classes->get(): the class that was split is the next
+                ; one's "in" part, emptied.
+                classes := p.next
+                in_class := p
+                in_class.cset.clear()
+                in_class.in_sets := 0
+                in_class.next := null
+            }
+            else
+            {
+                if how = REFINE_ALL_IN
+                    p.in_sets := p.in_sets | set_flag
+                classes := p.next
+                p.next := new_classes
+                new_classes := p
+            }
         }
-        c := 0
-        while c < (n_new as size_t)
-        {
-            in_sets.put(c, new_in[c])
-            c := c + 1
-        }
-        n_classes := n_new
+        new_classes
     }
 
     function max_code(this: Partition) returns u16
-        n_classes
+        max_code_v
 
-    ; EquivCode of a Char. Chars >= 256 share HIGH_SLOT's class — the
-    ; undistinguished-DATA class, NOT code 0: code 0 is the eE sentinel alone
-    ; (C++ classifies every char up to charMax, so no real char ever gets it),
-    ; and handing a decoded U+FFFD the eE code would end the entity mid-content.
+    ; EquivCode charCode(Char c) const
     function char_code(this: Partition, c: u32) returns u16
-    {
-        if c >= (N_CHAR8 as u32)
-            return class_of[HIGH_SLOT] + 1
+        map.get(c as i32)
 
-        class_of[(c as size_t)] + 1
-    }
-
-    ; EquivCode of an Xchar: the end-of-entity sentinel (< 0) is code 0.
+    ; EquivCode of an Xchar: the end-of-entity sentinel (-1) is code 0, the
+    ; map's own slot for it.
     function code_of_xchar(this: Partition, x: i32) returns u16
-    {
-        if x < 0
-            return 0
-
-        char_code(x as u32)
-    }
+        map.get(x)
 
     function ee_code(this: Partition) returns u16
         0
 
-    ; ★The deref-receiver trap this comment used to describe is GONE with the
-    ; Slice: `set_codes[pos]` answers the element BY VALUE, so there is no
-    ; `(*(pp)).method()` shape left to mis-emit. The local binding below is now
-    ; ordinary style rather than a workaround.
     function set_code_count(this: Partition, pos: int) returns size_t
     {
         let arr set_codes[(pos as size_t)]
@@ -259,6 +367,7 @@ define Partition
     {
         let anchor StringC("x")
         let host Page.get(anchor.data_ptr())
+        let identity SubstTable^host()
 
         ; distinguish '<' and '>'; set 0 = {A..Z} (a name-start-like set)
         let chars ISet^host()
@@ -271,7 +380,7 @@ define Partition
         let sets allocate_slice[ref[ISet]?](host, 1)
         sets.put(0, letters)
 
-        let p Partition^host(chars, sets, 1)
+        let p Partition^host(chars, sets, 1, identity)
 
         ; '<' and '>' must be distinct codes, both nonzero
         let lt p.char_code(0x3C)
@@ -298,7 +407,7 @@ define Partition
             return -7
 
         ; ONLY the eE sentinel is code 0
-        if p.code_of_xchar(-1) <> 0
+        if p.code_of_xchar(0 - 1) <> 0
             return -8
 
         ; a char in no set and not distinguished shares the "everything else"
@@ -307,31 +416,109 @@ define Partition
         if (other = lt) or (other = gt) or (other = ca)
             return -9
 
-        ; a char >= 256 is NEVER the eE code: it is undistinguished data, so it
-        ; shares the "everything else" class here (letters is the only set, and
-        ; it holds no wide char). This is what keeps a decoded U+FFFD a data char.
+        ; a char beyond the first 256 is NEVER the eE code: where no set holds
+        ; it, it is in the "everything else" class -- up to the last character.
         let hi_code p.char_code(0x1000)
         if hi_code = 0
             return -10
         if hi_code <> other
             return -11
-        if p.char_code(CHAR_HIGH_REP) <> other
+        if p.char_code(0xFFFD) <> other
             return -12
-
-        ; a wide char that IS in a set joins that set's class instead
-        let wide ISet^host()
-        wide.add_range(0x41, 0x5A)     ; A..Z
-        wide.add_range(0x100, 0xFFFD)  ; the whole high range
-        let sets2 allocate_slice[ref[ISet]?](host, 1)
-        sets2.put(0, wide)
-        let p2 Partition^host(chars, sets2, 1)
-        ; the high slot is in the set, so its code is listed in set 0 ...
-        let hc p2.char_code(CHAR_HIGH_REP)
-        if hc = 0
+        if p.char_code(0x10FFFF) <> other
             return -13
-        ; ... and it is NOT the class of a char outside the set (space)
-        if hc = p2.char_code(0x20)
+        ; four classes: '<', '>', the letters, the rest
+        if p.max_code() <> 4
             return -14
+
+        ; sets that reach beyond the first 256 make classes there: the Greek
+        ; capitals begin a name as A..Z do, a combining mark continues one, a
+        ; letter beyond U+FFFF begins one, and what lies between is none.
+        let name_start ISet^host()
+        name_start.add_range(0x41, 0x5A)
+        name_start.add_range(0x391, 0x3A9)
+        name_start.add(0x20000)
+        let name_char ISet^host()
+        name_char.add_range(0x30, 0x39)
+        name_char.add_range(0x300, 0x345)
+        let sets2 allocate_slice[ref[ISet]?](host, 2)
+        sets2.put(0, name_start)
+        sets2.put(1, name_char)
+        let p2 Partition^host(chars, sets2, 2, identity)
+        let omega p2.char_code(0x3A9)
+        if omega = 0
+            return -15
+        if omega <> p2.char_code(0x41)
+            return -16
+        if p2.char_code(0x20000) <> omega
+            return -17
+        if p2.char_code(0x20001) = omega
+            return -18
+        let mark p2.char_code(0x301)
+        if mark <> p2.char_code(0x35)
+            return -19
+        if mark = omega
+            return -20
+        ; U+03AA lies in no set: the class of the blank, not Omega's
+        if p2.char_code(0x3AA) <> p2.char_code(0x20)
+            return -21
+        if p2.set_code_count(0) <> 1
+            return -22
+        if p2.set_code(0, 0) <> omega
+            return -23
+        if p2.set_code_count(1) <> 1
+            return -24
+        if p2.set_code(1, 0) <> mark
+            return -25
+        ; five classes: '<', '>', name start, name character, the rest
+        if p2.max_code() <> 5
+            return -26
+
+        ; two sets that overlap: what is in both is a class of its own, listed
+        ; under each.
+        let low ISet^host()
+        low.add_range(0x100, 0x2FF)
+        let high ISet^host()
+        high.add_range(0x200, 0x3FF)
+        let sets3 allocate_slice[ref[ISet]?](host, 2)
+        sets3.put(0, low)
+        sets3.put(1, high)
+        let none ISet^host()
+        let p3 Partition^host(none, sets3, 2, identity)
+        let only_low p3.char_code(0x100)
+        let both p3.char_code(0x250)
+        let only_high p3.char_code(0x3FF)
+        let rest p3.char_code(0x400)
+        if (only_low = both) or (both = only_high) or (only_low = only_high)
+            return -27
+        if (rest = only_low) or (rest = both) or (rest = only_high)
+            return -28
+        if p3.char_code(0xFF) <> rest
+            return -29
+        if p3.set_code_count(0) <> 2
+            return -30
+        if p3.set_code_count(1) <> 2
+            return -31
+        if p3.max_code() <> 4
+            return -32
+
+        ; a delimiter character is told apart in either case where names are
+        ; folded: 'x' is folded onto 'X', so both have the code of 'X'.
+        let upper SubstTable^host()
+        upper.add_subst(0x78, 0x58)
+        upper.add_subst(0x3C9, 0x3A9)
+        let delims ISet^host()
+        delims.add(0x58)     ; 'X'
+        delims.add(0x3A9)    ; Omega
+        let p4 Partition^host(delims, sets, 1, upper)
+        if p4.char_code(0x78) <> p4.char_code(0x58)
+            return -33
+        if p4.char_code(0x58) = p4.char_code(0x59)
+            return -34
+        if p4.char_code(0x3C9) <> p4.char_code(0x3A9)
+            return -35
+        if p4.char_code(0x3A9) = p4.char_code(0x3A8)
+            return -36
 
         0
     }

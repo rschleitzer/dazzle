@@ -456,6 +456,106 @@ check('... and in its collate', offer.slice().sort().join(' ') === 'element orde
 said = await hover(traps, '(char-ci=? #\\a)', 3);
 check('a comparison the prolog makes out of another procedure', /procedure of the engine, 2 arguments/.test(said) && /prolog/.test(said), said);
 
+// Markup is no datum: a comment or the two ends of a marked section may stand
+// wherever white space may, and every walk of the study steps over it --
+// behind the head of a form, as the first thing in a list, between a keyword
+// and its value, among bindings and formal arguments.
+{
+  const marked = join(scratch, 'marked.dsl');
+  text[marked] = `<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN">
+<style-sheet><style-specification>
+(define <!-- what it is --> (twice <!-- its one argument --> n) (* 2 n))
+(define <![CDATA[ half ]]> (lambda <!-- the formal arguments --> (n) (/ n 2)))
+(define (<!-- a name behind a comment --> sized #!optional (<!-- with a default --> by 1))
+  (let <!-- the bindings --> (<!-- the first --> (<!-- its name --> a 1) (b 2))
+    (let* (<![CDATA[ (c a) ]]> (d c))
+      (letrec (<!-- sees itself --> (e (lambda (k) (if (= k 0) 0 (e (- k 1))))))
+        (+ a b c d by (e 2))))))
+(define (worded kind)
+  (case <!-- the key --> kind
+    (<!-- the first clause --> (1) "one")
+    (else <!-- what is left --> "more")))
+(root
+  (make simple-page-sequence
+    font-size: <![CDATA[ (* 1pt (twice (half (sized)))) ]]>
+    (make paragraph quadding: <!-- where --> 'center (literal (worded 1)))))
+</style-specification></style-sheet>
+`;
+  writeFileSync(marked, text[marked]);
+  c.open(marked, text[marked]);
+  const said_of = await c.problemsOf(marked);
+  check('markup behind the head of a form, first in a list, between a keyword and its value, among bindings and formal arguments: every name is the name it is',
+    said_of.length === 0, said_of.map(d => `${d.code}@${d.range.start.line + 1}: ${d.message}`));
+  const defined = await c.request('textDocument/documentSymbol', { textDocument: { uri: uri(marked) } });
+  check('... the definitions behind markup are definitions', defined.map(s => s.name).join(' ') === 'twice half sized worded root' || defined.map(s => s.name).slice(0, 4).join(' ') === 'twice half sized worded', defined.map(s => s.name));
+  help = await c.request('textDocument/signatureHelp', c.at(marked, ...place(text[marked], '(twice (half', 7)));
+  check('... with their formal arguments, as they are written', help && help.signatures[0].label === '(twice <!-- its one argument --> n)', help);
+  help = await c.request('textDocument/signatureHelp', c.at(marked, ...place(text[marked], '(half (sized', 6)));
+  check('... a lambda behind a marked section too', help && help.signatures[0].label === '(half n)', help);
+  help = await c.request('textDocument/signatureHelp', c.at(marked, ...place(text[marked], '(sized)))) ]]>', 6)));
+  check('... and an optional argument whose name stands behind a comment', help && help.signatures[0].label === '(sized #!optional (<!-- with a default --> by 1))', help);
+  const among = await c.request('textDocument/references', { ...c.at(marked, ...place(text[marked], '(c a) ]]>', 3)), context: { includeDeclaration: true } });
+  check('... a variable bound in a list that begins with a comment is found where it is used', among.length === 3 && among.every(r => r.uri === uri(marked)), among);
+  c.notify('textDocument/didClose', { textDocument: { uri: uri(marked) } });
+  rmSync(marked);
+}
+
+// ... and BEFORE the head of a form: `(<!-- what it is --> define ...)` is a
+// definition, and whatever asks what a form is passes over the markup too --
+// the problems and where they are said, the outline, the arguments of a
+// call, what is offered in a `make`, and the indentation.
+{
+  const headed = join(scratch, 'headed.dsl');
+  text[headed] = `<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN">
+<style-sheet><style-specification>
+(<!-- a definition --> define (twice n) (* 2 n))
+(<!-- used later --> define (later) (no-such-thing 1))
+(<!-- no form of the engine --> frobnicate 1)
+(<!-- a rule --> element doc
+  (<!-- what it makes --> make simple-page-sequence
+    (<!-- a paragraph --> make paragraph quadding: <!-- where --> 'centre
+      (<!-- a call --> twice 5)
+      (<!-- its children --> process-node-list (children <!-- of this --> (current-node))))))
+(<!-- the root --> root (<!-- them --> process-node-list (children <!-- of the root --> (current-node))))
+</style-specification></style-sheet>
+`;
+  // the same without the markup: what is said of the one is said of the other
+  const bare = join(scratch, 'bare.dsl');
+  text[bare] = text[headed].replace(/<!-- [^>]* --> /g, '');
+  const answers = {};
+  for (const path of [headed, bare]) {
+    writeFileSync(path, text[path]);
+    c.open(path, text[path]);
+    const lines = text[path].split('\n');
+    const said_of = await c.problemsOf(path);
+    const outline = await c.request('textDocument/documentSymbol', { textDocument: { uri: uri(path) } });
+    const called = await c.request('textDocument/signatureHelp', c.at(path, ...place(text[path], 'twice 5)', 6)));
+    const offered = await c.request('textDocument/completion', c.at(path, ...place(text[path], 'make paragraph quadding', 15)));
+    const classes = await c.request('textDocument/completion', c.at(path, ...place(text[path], 'make simple-page-sequence', 5)));
+    const edits = await c.request('textDocument/formatting', { textDocument: { uri: uri(path) }, options: { tabSize: 2, insertSpaces: true } });
+    answers[path] = {
+      problems: said_of.map(d => `${d.code}/${d.severity}@${d.range.start.line + 1} ${lines[d.range.start.line].slice(d.range.start.character, d.range.end.character).replace(/<!-- [^>]* --> /g, '')}`).sort(),
+      outline: outline.map(s => `${s.name}:${s.kind}`),
+      called: called && `${called.signatures[0].label} ${called.activeParameter}`,
+      keywords: offered.items.filter(i => /:$/.test(i.label)).length,
+      classes: classes.items.length,
+      edits: edits.length,
+    };
+    c.notify('textDocument/didClose', { textDocument: { uri: uri(path) } });
+    rmSync(path);
+  }
+  const with_markup = answers[headed], without = answers[bare];
+  check('markup before the head of a form: the problems of the stylesheet are those it has without the markup, each at the name it is about',
+    with_markup.problems.join('; ') === without.problems.join('; ')
+      && without.problems.join('; ') === 'no-value/1@8 centre; root-children/2@11 (children (current-node)); unknown-form/1@5 frobnicate; unknown-name/2@4 no-such-thing; unused/4@4 later',
+    with_markup.problems);
+  check('... the outline names the rule by its pattern', with_markup.outline.join(' | ') === 'twice:12 | later:12 | element doc:24 | root:24', with_markup.outline);
+  check('... a call shows the formal arguments of what is called', with_markup.called === '(twice n) 0' && without.called === with_markup.called, with_markup.called);
+  check('... a make offers the characteristics of its class, and the place behind make the classes',
+    with_markup.keywords > 100 && with_markup.keywords === without.keywords && with_markup.classes === without.classes && with_markup.classes < 100, [with_markup.keywords, without.keywords, with_markup.classes, without.classes]);
+  check('... and the file is indented as it stands', with_markup.edits === 0 && without.edits === 0, [with_markup.edits, without.edits]);
+}
+
 // a file without a document type declaration that nothing takes in is not read as SGML
 const raw = join(scratch, 'raw.dsl');
 text[raw] = ';; raw: <b> and AT&T are themselves here\n(root (make simple-page-sequence (literal "<b>bold</b>, AT&T")))\n';

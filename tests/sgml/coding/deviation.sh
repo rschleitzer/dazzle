@@ -6,9 +6,9 @@
 #   tests/sgml/coding/deviation.sh --bless [bin]   re-mint deviation-expected.txt
 #
 # ★ Unlike every other golden in this tree, deviation-expected.txt is blessed
-#   from OUR binary, not from the reference. It records what WE do, on purpose.
-#   Decided 2026-08-01 by Ralf: "drop-in replacement" does not oblige us to
-#   reproduce broken behaviour — we will not breed a dependency on a bug.
+#   from OUR binary, not from the reference. It records what WE do, on purpose:
+#   "drop-in replacement" does not oblige us to reproduce broken behaviour —
+#   we will not breed a dependency on a bug.
 #
 # WHAT DEVIATES.  With SP_CHARSET_FIXED=YES the app reads SP_ENCODING (not
 # SP_BCTF) as the SYSTEM coding system (CmdLineApp.cxx:511), and only FIXED-2 /

@@ -88,6 +88,9 @@ run_case toy10 "$HERE/toy10.expected" "$HERE/toy10.expected.err"
 run_case toy11 "$HERE/toy11.expected"
 run_case toy12 "$HERE/toy12.expected"
 run_case toy13 "$HERE/toy13.expected"
+# instr: formatting-instruction, whose text the TeX backend writes into its
+# output as it is (the reference's TeXFOTBuilder::formattingInstruction)
+run_case instr "$HERE/instr.expected"
 run_case bad  "$HERE/bad.expected" "$HERE/bad.expected.err"
 run_case bad2 "$HERE/bad2.expected" "$HERE/bad2.expected.err"
 run_case bad3 "$HERE/bad3.expected" "$HERE/bad3.expected.err"

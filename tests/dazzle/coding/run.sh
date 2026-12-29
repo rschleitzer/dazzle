@@ -41,9 +41,9 @@
 # letter is gone, `%1` is never substituted, and an odd-byte-length filename
 # cannot be opened at all, so the run ends with an empty flow-object tree. Our
 # input decoder and output encoder agree with the reference cell for cell there;
-# that CmdLineApp string plumbing we deliberately do NOT reproduce (Ralf,
-# 2026-08-01: no dependency on a bug). Pinned in tests/sgml/coding/deviation.sh
-# with OUR behaviour as the golden.
+# that CmdLineApp string plumbing we deliberately do NOT reproduce (no
+# dependency on a bug). Pinned in tests/sgml/coding/deviation.sh with OUR
+# behaviour as the golden.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -62,6 +62,9 @@ trap 'rm -rf "$(dirname "$OUT")" "$WORK"' EXIT
 if [ "$BLESS" -eq 1 ]; then
   DZ="$REF"
   if [ ! -x "$DZ" ]; then echo "dazzle-coding: no reference at $DZ"; exit 1; fi
+  # shellcheck disable=SC1091
+  . tests/original.sh
+  refuse_port "$DZ" "tests/dazzle/coding/run.sh --bless"
 else
   if ! tests/dazzle/build-cli.sh "$OUT" > "$OUT.build.log" 2>&1; then
     echo "dazzle-coding: FAIL (build)"; tail -8 "$OUT.build.log"; exit 1

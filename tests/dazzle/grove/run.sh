@@ -67,6 +67,15 @@ run_case() { # name expected [expected_err] [document]
   fi
 }
 
+# map1 (decls.sgml): node-list-map over what is made ON DEMAND -- the nodes
+# of the document type (element types, attribute definitions, model groups,
+# content tokens) and of attribute values. The map calls its procedure for
+# each member in a region of its own; a node the call made is copied out
+# before the region is given back (Primitive.node_kept). Each list is asked
+# member by member and through the map, with work between the map and the
+# reading: the reference's values, node-list=? of the two true. Before the
+# copy the mapped list read freed memory (every member the first one's
+# element type, or a fault).
 # chars1 (doc.sgml): per-character grove nodes. The reference's DataNode is a
 # (chunk, index) view, so `First <em>inner</em> text.` has 13 children and 18
 # descendants; the golden pins the class name (data-char), the leaf shape, the
@@ -185,5 +194,36 @@ run_case props5 "$HERE/props5.expected" "" entrefs.sgml
 run_case chars3 "$HERE/chars3.expected" "" entrefs.sgml
 run_case parse1 "$HERE/parse1.expected"
 run_case parse2 "$HERE/parse2.expected" "$HERE/parse2.expected.err" mgdoc.sgml
+run_case map1 "$HERE/map1.expected" "" decls.sgml
+
+# names1 (names1.xml), names2 (names2.sgml with names2.dcl): names beyond
+# U+00FF. The first is XML read with the declaration for XML, which folds no
+# name: Greek, Cyrillic and Han names of elements, attributes, IDs, entities
+# and notations, asked every way a stylesheet names a thing -- a rule's
+# element name, a qualified pattern, gi, attribute-string, element-with-id,
+# select-elements, ancestor, a named node list, an entity. The second is over
+# a declaration that declares Greek and Cyrillic small letters with their
+# capitals and folds names: the grove has capitals, and a name the stylesheet
+# writes in small letters finds them. Both hold as well what is NOT found: a
+# name in the other case in XML (`ВИД`, an ID `Ω`). Run as the engine reads
+# such documents: the declaration before the document, SP_ENCODING=utf-8 (the
+# stylesheet has the names in it too).
+run_names() { # name declaration document
+  local name="$1" dcl="$2" doc="$3"
+  ( cd "$WORK" && SCALY_HOME="$ROOT" SP_ENCODING=utf-8 \
+      "$OUT" -t sgml -d "$name.dsl" "$dcl" "$doc" > "$name.out" 2> "$name.err" )
+  local rc=$?
+  if [ "$rc" -ne 0 ] || [ -s "$WORK/$name.err" ]; then
+    echo "dazzle-grove: FAIL $name (rc=$rc)"; cat "$WORK/$name.err"; exit 1
+  fi
+  if ! diff -q "$HERE/$name.expected" "$WORK/$name.out" > /dev/null; then
+    echo "dazzle-grove: FAIL $name (output differs)"
+    diff "$HERE/$name.expected" "$WORK/$name.out" | head -14
+    exit 1
+  fi
+}
+cp "$HERE"/names1.xml "$HERE"/names2.dcl "$WORK/"
+run_names names1 "$ROOT/upstream/pubtext/xml.dcl" names1.xml
+run_names names2 names2.dcl names2.sgml
 
 echo "dazzle-grove: PASS"

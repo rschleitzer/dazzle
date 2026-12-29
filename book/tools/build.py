@@ -1,8 +1,41 @@
 #!/usr/bin/env python3
-"""build.py [name ...] -- chapters from their templates: src/<name>.xml ->
-chapters/<name>.xml, with every @@directive@@ replaced by what the
-example files and the recorded outputs hold."""
-import re, sys, os, glob
+"""build.py [--check] [name ...] -- chapters from their templates:
+src/<name>.xml -> chapters/<name>.xml, with every @@directive@@ replaced by
+what the example files and the recorded outputs hold. The chapters are
+those of the three books of the set, dazzle-book.xml; a chapter of the set
+in another language is <language>/<name>, src/de/first-run.xml ->
+chapters/de/first-run.xml, and takes from the same examples.
+
+  @@file <dir>/<file>@@            a file of the examples, whole
+  @@body <dir>/<file>@@            a stylesheet without its first line
+  @@flines <dir>/<file> <a> <b>@@  lines a to b of a file
+  @@sexp <dir>/<file> <begin>@@    the forms of a stylesheet that begin so,
+                                   a blank line between them (@@sexp1: none)
+  @@cmd <dir>/<name>@@             the command line of <name>.cmd
+  @@exp <dir>/<file>@@             what a command gave (examples/<dir>/expected/<file>)
+  @@lines <dir>/<file> <a> <b>@@   lines a to b of that
+  @@bench <dir>/<stylesheet>@@     the expressions of a workbench, each
+                                   with the value the engine reported
+  @@defs <dir>/<stylesheet>@@      the definitions a workbench has before
+                                   its expressions
+  @@ref <table>@@                  a table of the two appendices of
+                                   reference (reference.py)
+
+On its way a chapter gets its index terms (index.py, from src/index.txt:
+none is written in a template of Installation or of the User's Guide) and
+the numbers of the lines of a listing that a message shown in the same
+chapter names a line of. A chapter without a template -- most of the
+Developer's Guide -- is written by hand and left alone.
+
+--check writes nothing and says which chapters are not what their templates
+give (exit 1 if any). Asked of all chapters, --check then runs the checks
+beside this script, which need no engine either: index.py (the index of
+each book against what an index is to be), reference.py (every name of the
+language has its line), names.py (what the Developer's Guide marks up as a
+name of the sources is one) and languages.py (a set in another language is
+the English one chapter by chapter); what they say is shown, and a failure
+of theirs is one of this."""
+import re, sys, os, glob, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(S, 'examples')
@@ -166,17 +199,46 @@ def numbered(t):
         start = f' startinglinenumber="{first}"' if first != 1 else ''
         return f'<programlisting{attributes} linenumbering="numbered"{start}>@@{kind} {arg}@@</programlisting>'
     return re.sub(r'<programlisting([^>]*)>@@(file|body) ([^@ ]+)@@</programlisting>', listing, t)
-# the chapter the terms that only refer to another are laid into
-FIRST = 'first-run'
-names = sys.argv[1:] or [os.path.basename(p)[:-4] for p in sorted(glob.glob(S + '/src/*.xml'))]
+args = sys.argv[1:]
+check = '--check' in args
+given = [a for a in args if a != '--check']
+# (the templates of the English chapters, then those of each other language)
+names = given or ([os.path.basename(p)[:-4] for p in sorted(glob.glob(S + '/src/*.xml'))]
+                  + [os.path.relpath(p, S + '/src')[:-4].replace(os.sep, '/') for p in sorted(glob.glob(S + '/src/*/*.xml'))])
+other = 0
 for name in names:
-    t = open(f'{S}/src/{name}.xml').read()
+    language, _, chapter = name.rpartition('/')
+    index.use(language)
+    # the chapter of each book the terms that only refer to another are
+    # laid into: the first of the book that has a template
+    templates = {os.path.basename(p)[:-4] for p in glob.glob(os.path.join(S, 'src', language, '*.xml'))}
+    sees = {first: book for book, first in index.first_chapters(templates).items() if first}
+    with open(f'{S}/src/{name}.xml', encoding='utf-8') as f:
+        t = f.read()
     # the listings and the tables of reference first (their rows have
     # their index terms already), then the index terms of the text
     # (index.py)
     t = numbered(t)
     t = re.sub(r'@@(\w+) ([^@]+)@@', directive, t)
-    t = index.indexed(name, t, sees_here=(name == FIRST))
-    open(f'{OUT}/{name}.xml', 'w').write(t)
+    t = index.indexed(chapter, t, sees_here=sees.get(chapter))
+    if check:
+        try:
+            with open(f'{OUT}/{name}.xml', encoding='utf-8') as f:
+                same = f.read() == t
+        except OSError:
+            same = False
+        print(name, 'as its template gives it' if same else 'IS NOT what its template gives')
+        other += not same
+        continue
+    os.makedirs(os.path.dirname(f'{OUT}/{name}.xml'), exist_ok=True)
+    with open(f'{OUT}/{name}.xml', 'w', encoding='utf-8') as f:
+        f.write(t)
     words = len(re.sub(r'<[^>]+>', ' ', t).split())
     print(name, words, 'words')
+if check and not given:
+    for script in ('index.py', 'reference.py', 'names.py', 'languages.py'):
+        held = subprocess.run([sys.executable, '-I', os.path.join(S, 'tools', script)], capture_output=True, text=True)
+        print((held.stdout + held.stderr).rstrip('\n'))
+        other += held.returncode != 0
+if check and other:
+    raise SystemExit(1)

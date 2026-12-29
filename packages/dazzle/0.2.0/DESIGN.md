@@ -1,11 +1,24 @@
 # dazzle package — Stage 6a design note
 
+> **This file is the log of the port, not a description of the engine.** Its
+> sections were written in the order the work was done, each on the day it
+> names, and none was written again when a later one overtook it: what a
+> section calls "later", "deferred", "not yet" or "a slice" was so on that
+> day. The backends for pages (`-t pdf`, `-t canvas`), the engine kept in a
+> page, and everything else that is dazzle's own came after the last section
+> and are not in it; the compiler of the instruction graph to machine code
+> that the last section describes is not in the tree. For what is there, read
+> the code and the Developer's Guide (`book/`, the chapters `dev-*`); where
+> this file and the code differ, the code is right. The file is kept for
+> why a type has the shape it has.
+
 Stage 6a of the dazzle epic: faithful port of
-the openjade style engine, interpreter included; the JIT (6b) comes later
+the openjade style engine, interpreter included; the JIT (6b) came later
 behind the same `Expression` seam, with this interpreter as its differential
-oracle. Port sources: `~/repos/openjade-net/src/OpenJade/{Grove,SPGrove,Style,Jade}`
-(C# mirror, structurally closest), `~/repos/dazzle-net/src/lib/` for dazzle's
-own extensions, `upstream/openjade` C++ as ground truth on any divergence.
+oracle, and was taken out again (the last section). Port sources: a mirror of the original in C# (`openjade-net`,
+`src/OpenJade/{Grove,SPGrove,Style,Jade}`: structurally closest; not in this
+repository), `dazzle-net` (`src/lib/`) for dazzle's own extensions, and the
+C++ under `upstream/` as ground truth on any divergence.
 
 ## Seam to opensp
 
@@ -16,11 +29,12 @@ the `.dsl` (a style-sheet-DTD SGML document) through the same opensp parser.
 
 ## Baseline (measured 2026-07-17, reference C++ `dazzle`, warm cache)
 
-Gate corpus decided 2026-07-17 (Ralf): one tiny smoke module, three large
+Gate corpus (documents of a code generator that are not in this tree): one
+tiny smoke module, three large
 representative modules, one module on the second database schema — all from
 the model-DTD codegen family (`-G -t sgml -d map.dsl <module>.xml`,
 `SP_CHARSET_FIXED=YES SP_ENCODING=XML`, cwd = the script's directory). Later
-add one service-codegen run (the roadmap exit names both stylesheet families).
+add one service-codegen run (the stage's exit names both stylesheet families).
 
 - smoke module: 0.06 s, 17 files, 92 K
 - large modules: 0.10 s / 672 K, 0.11 s / 1.1 M, and the largest
@@ -35,12 +49,12 @@ Reference-behavior findings the port must reproduce:
 
 - **The directory flow object mkdir's (0755).** SUPERSEDED note (2026-07-18):
   the earlier measured baseline read "no mkdir" while the C++ dazzle extension
-  sources were not checked out. They now are (`~/repos/dazzle/jade/
+  sources were not checked out. They now are (`upstream/jade/
   TransformFOTBuilder.cxx:600` calls `mkdir(dirName, 0755)` unconditionally) and
   the C# mirror agrees (`Directory.CreateDirectory`); per rule zero the port
   follows the located C++/C# source, so `startDirectory` creates the directory.
-  (Decision Ralf 2026-07-18. If a future re-measurement of the reference binary
-  shows no-mkdir, revisit — the two oracles disagreed here.)
+  (If a future re-measurement of the reference binary shows no-mkdir,
+  revisit — the two oracles disagreed here.)
 - `-t sgml` selects the **TransformFOTBuilder** (JadeApp backend switch), not
   SgmlFOTBuilder (that one renders an FOT dump).
 
@@ -51,13 +65,13 @@ The `directory` flow object is NOT in openjade-net (upstream openjade's
 `dazzle-net/src/lib/TransformFOTBuilder.cs` (`DirectoryFlowObj`, pubid
 `UNREGISTERED::Dazzle//Flow Object Class::directory`, a `directoryStack_`
 prefixing entity filenames). **RESOLVED 2026-07-18: the C++ dazzle extension
-sources ARE checked out** — `~/repos/dazzle/jade/TransformFOTBuilder.{cxx,h}`
+sources ARE checked out** — `upstream/jade/TransformFOTBuilder.{cxx,h}`
 (with the `DirectoryFlowObj` + `startDirectory`/`startEntity`); this is now the
 ground-truth oracle for the sink, dazzle-net the structural mirror.
 
 ## RBMM mapping
 
-- **One arena region per run** (roadmap doctrine). `Collector.Object` base →
+- **One arena region per run** (the doctrine of the port). `Collector.Object` base →
   plain page-hosted structs; Clark's `Collector` interface survives only as
   the allocation seam (objects are `make`d on the run page). No GC in v1;
   the 6a-exit high-water measurement against the 95 MB reference decides
@@ -110,7 +124,8 @@ opensp precedent: the C# mirror had already flattened every true MI site).
 Known candidates: `VM : EvalContext` + Collector tracing (composition),
 `Interpreter` mixing Messenger/Collector (composition, like MessageReporter).
 
-## Port order (increments; each lands JIT-green in tests/dazzle/run.sh,
+## Port order (increments; each landed green in tests/dazzle/run.sh --
+then also under the compiler's own JIT, a leg that is gone --,
 emission-neutral — `cycle.sh` IDENTICAL)
 
 1. **ELObj value model** — core objects (nil/true/false/unspecified, pair,
@@ -143,7 +158,8 @@ emission-neutral — `cycle.sh` IDENTICAL)
 ## Deliberate non-goals in 6a
 
 - No `call/cc` (loud unsupported error; zero corpus users).
-- No JIT — that is 6b, behind the `Expression` seam established here.
+- No JIT — that was 6b, behind the `Expression` seam established here
+  (built, measured, and taken out again: the last section).
 - `LangObj`/`MacroFlowObj` etc. ported only if the demand list pulls them in.
 - ~~No print path (`InheritedC`, RTF/TeX/MIF/HTML backends) — Stage 9.~~
   SUPERSEDED by the widened 6a exit (started
@@ -281,7 +297,7 @@ sink inside the same bracket.
 
 ## RtfFOTBuilder (`-t rtf`) — design note (2026-07-29)
 
-Reference: `~/repos/dazzle/jade/RtfFOTBuilder.cxx` (4391 LOC; C# mirror
+Reference: `upstream/jade/RtfFOTBuilder.cxx` (4391 LOC; C# mirror
 `openjade-net/src/OpenJade/Jade/RtfFOTBuilder.cs`). Gate: dazzledoc
 `dazzle -t rtf -d print/docbook.dsl dsssl.xml` → 1039007 bytes, stderr
 empty, rc 0 (minted fresh from the reference binary; figures must be
@@ -351,7 +367,7 @@ Decisions:
 
 ## MifFOTBuilder (`-t mif`) — design note (2026-07-30)
 
-Reference: `~/repos/dazzle/jade/MifFOTBuilder.cxx` (6007 LOC, Kathleen
+Reference: `upstream/jade/MifFOTBuilder.cxx` (6007 LOC, Kathleen
 Marszalek + Paul Prescod, JADE_MIF; NO C# mirror — the C++ is the only
 source). Gate: `tests/dazzle/mif` — 25 differential cases over the fot
 suite's fixtures plus the multi-book-component split, goldens minted from
@@ -430,7 +446,11 @@ Decisions:
   document model has to survive until commit anyway, so the reference's
   `delete`s simply vanish.
 
-## Stage 6b — the JIT (2026-08-06)
+## Stage 6b — the JIT (2026-08-06; taken out again)
+
+**None of this is in the tree**: neither `Jit.scaly` nor `Llvm.scaly`, nor the
+options `--jit`, `--interp` and `--jit-stats`. The section is kept for what was
+measured, and its present tense is that of the day it was written.
 
 `dazzle/Jit.scaly` lowers the `Insn` graph to LLVM IR and executes it through the
 ORC JIT; `dazzle/Llvm.scaly` holds the package's own LLVM-C/ORC bindings. It

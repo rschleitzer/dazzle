@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # tools/chartablegen.py — generate a Scaly char-name table source for the
-# dazzle package from openjade's charNames.h / sdata.h include tables
-# (upstream/openjade/style). Same sourcing doctrine as msggen.py: the
-# reference table IS the data; the checked-in output is byte-exact
-# generator output — regenerate + diff, never hand-edit. See ./mkp.
+# dazzle package from the original's charNames.h / sdata.h include tables
+# (upstream/style/). Same sourcing doctrine as msggen.py: the reference table
+# IS the data; the checked-in output is this script's output to the byte --
+# tests/generated.sh makes both tables again and compares. Never edited by
+# hand.
 #
 # Usage:
-#   tools/chartablegen.py CharNames  <path>/charNames.h > .../CharNames.scaly
-#   tools/chartablegen.py Sdata      <path>/sdata.h     > .../Sdata.scaly
+#   tools/chartablegen.py CharNames  upstream/style/charNames.h > packages/dazzle/<version>/dazzle/CharNames.scaly
+#   tools/chartablegen.py Sdata      upstream/style/sdata.h     > packages/dazzle/<version>/dazzle/Sdata.scaly
 #
 # Each entry line looks like:  { 0x00c0, "Agrave" },
 # and becomes one interp.def_char / interp.def_sdata_char call
@@ -17,15 +18,13 @@
 import re
 import sys
 
-# ★★★THE CONVERSIONS BELONG IN THE GENERATOR, NOT ONLY IN THE OUTPUT.
-# Two campaigns had touched `CharNames.scaly`/`Sdata.scaly` without bringing
-# this script into line: pointer[Interpreter] -> ref[Interpreter] (7 signatures
-# per file) and the literal-cast sweep that removed the ` as u32` at each of
-# the ~890 entries.  A regeneration run would have silently reverted
-# both -- measured 2026-09-04 with a source table RECONSTRUCTED
-# from the output: 1830 diff lines.  The openjade sources are missing
-# on the development machine, so such a step back is NOT noticed here;
-# `./mkp` only reports "skipping" for it.
+# A CHANGE TO HOW THE GENERATED CODE IS WRITTEN BELONGS HERE, NOT ONLY IN
+# THE OUTPUT. Twice `CharNames.scaly`/`Sdata.scaly` were changed without this
+# script: pointer[Interpreter] -> ref[Interpreter] (7 signatures per file)
+# and the ` as u32` taken out at each of the ~890 entries. The next run of
+# the script would have undone both without a word (1830 lines of
+# difference, measured 2026-09-04). tests/generated.sh holds the two against
+# each other since: a table changed alone fails there.
 CHUNK = 150  # entries per install_<i> function (keeps single bodies small)
 
 def main():

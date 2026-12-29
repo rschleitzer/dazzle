@@ -8,8 +8,14 @@
 # Usage:
 #   tools/msggen.py <path-to>/ParserMessages.msg > <out>/ParserMessages.scaly
 #
-# The checked-in output under opensp/ of the opensp package is byte-exact
-# generator output — regenerate + diff, never hand-edit. See ./mkp (msggen step).
+# The tables checked in -- the fifteen under packages/opensp/<version>/opensp/
+# whose names end in Messages, and InterpreterMessages.scaly of the engine --
+# are this script's output to the byte: tests/generated.sh makes each again
+# and compares. A table is never edited. What the port says otherwise than a
+# catalogue (one help text), and what a table takes in from another catalogue
+# (the three messages of the backend for RTF, in the interpreter's table), is
+# written in tools/msggen.own, which this script reads: the table then says
+# so in a comment at the line.
 #
 # Message SOURCING: the diagnostic text + severity + ISO clause + arg count come
 # from the .msg (what real onsgmls prints — the single source of truth). Each tag
@@ -116,9 +122,79 @@ def parse(def_file):
     return entries
 
 
-def emit(def_file, entries, out):
+def class_of(def_file):
     cls = os.path.basename(def_file)
-    cls = cls[: cls.rfind(".")] if "." in cls else cls
+    return cls[: cls.rfind(".")] if "." in cls else cls
+
+
+def own(def_file):
+    """What tools/msggen.own says of this catalogue: the texts that are the
+    port's own, by tag, and the catalogues taken in behind it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    cls = class_of(def_file)
+    texts = {}
+    taken = []
+    path = os.path.join(here, "msggen.own")
+    lineno = 0
+    with open(path, "r", encoding="utf-8") as f:
+        for raw in f:
+            lineno += 1
+            line = raw.rstrip("\n")
+            if line.strip() == "" or line.lstrip().startswith("#"):
+                continue
+            field = line.split("+", 3)
+            if field[0] == "text" and len(field) == 4:
+                if field[1] == cls:
+                    texts[field[2]] = field[3]
+            elif field[0] == "with" and len(field) == 3:
+                if field[1] == cls:
+                    taken.append(os.path.join(root, field[2]))
+            else:
+                die(path, lineno, "neither text+<Catalogue>+<tag>+<text> nor with+<Catalogue>+<path>")
+    return texts, taken
+
+
+def emit_entries(entries, texts, used, w, first):
+    for e in entries:
+        if not first:
+            w("\n")
+        first = False
+        clause = (" " + e.clause) if e.clause else ""
+        text = e.text
+        if e.tag in texts:
+            used.add(e.tag)
+            text = texts[e.tag]
+        if e.sev == "":
+            w("    ; %d%s (fragment)\n" % (e.num, clause))
+        else:
+            w("    ; %d%s\n" % (e.num, clause))
+        if text != e.text:
+            w("    ; The port's own text (tools/msggen.own has why); the original's:\n")
+            w("    ; \"%s\"\n" % e.text)
+        if e.sev == "":
+            w("    function %s() returns MessageFragment\n" % e.tag)
+            w('        MessageFragment(%d, "%s")\n' % (e.num, escape(text)))
+        else:
+            w("    function %s() returns MessageType\n" % e.tag)
+            if e.clause:
+                # MessageType::clauses_ — the -x "relevant clauses:" payload.
+                w('        MessageType(MessageFragment(%d, "%s"), Severity.%s, "%s")\n'
+                  % (e.num, escape(text), SEVERITY[e.sev], escape(e.clause)))
+            else:
+                w('        MessageType(MessageFragment(%d, "%s"), Severity.%s)\n'
+                  % (e.num, escape(text), SEVERITY[e.sev]))
+        if e.aux_num is not None:
+            w("\n")
+            w("    ; %d (auxiliary fragment of %s)\n" % (e.aux_num, e.tag))
+            w("    function %s_aux() returns MessageFragment\n" % e.tag)
+            w('        MessageFragment(%d, "%s")\n' % (e.aux_num, escape(e.aux_text)))
+    return first
+
+
+def emit(def_file, entries, out):
+    cls = class_of(def_file)
+    texts, taken = own(def_file)
 
     w = out.write
     w("; This file was automatically generated from %s by tools/msggen.py.\n" % os.path.basename(def_file))
@@ -136,31 +212,16 @@ def emit(def_file, entries, out):
     w("define %s ()\n" % cls)
     w("{\n")
 
-    first = True
-    for e in entries:
-        if not first:
-            w("\n")
-        first = False
-        clause = (" " + e.clause) if e.clause else ""
-        if e.sev == "":
-            w("    ; %d%s (fragment)\n" % (e.num, clause))
-            w("    function %s() returns MessageFragment\n" % e.tag)
-            w('        MessageFragment(%d, "%s")\n' % (e.num, escape(e.text)))
-        else:
-            w("    ; %d%s\n" % (e.num, clause))
-            w("    function %s() returns MessageType\n" % e.tag)
-            if e.clause:
-                # MessageType::clauses_ — the -x "relevant clauses:" payload.
-                w('        MessageType(MessageFragment(%d, "%s"), Severity.%s, "%s")\n'
-                  % (e.num, escape(e.text), SEVERITY[e.sev], escape(e.clause)))
-            else:
-                w('        MessageType(MessageFragment(%d, "%s"), Severity.%s)\n'
-                  % (e.num, escape(e.text), SEVERITY[e.sev]))
-        if e.aux_num is not None:
-            w("\n")
-            w("    ; %d (auxiliary fragment of %s)\n" % (e.aux_num, e.tag))
-            w("    function %s_aux() returns MessageFragment\n" % e.tag)
-            w('        MessageFragment(%d, "%s")\n' % (e.aux_num, escape(e.aux_text)))
+    used = set()
+    first = emit_entries(entries, texts, used, w, True)
+    for other in taken:
+        w("\n")
+        w("    ; --- %s, taken in whole (tools/msggen.own has why) ---\n" % os.path.basename(other))
+        emit_entries(parse(other), {}, used, w, True)
+    for tag in texts:
+        if tag not in used:
+            sys.stderr.write("%s: tools/msggen.own has a text for %s, and the catalogue has no such message\n" % (def_file, tag))
+            sys.exit(1)
 
     w("}\n")
 

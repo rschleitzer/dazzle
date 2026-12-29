@@ -133,6 +133,25 @@ for way in on poison off; do
   fi
 done
 
+# A store into an object older than the running frame: vector-set! and
+# vector-fill! (option -2) write a value made in the frame of the procedure
+# that calls them into a vector made before it. The reference's flow object
+# tree with the mark on, under poison and off.
+echo "framemark: a vector filled from inside a frame"
+for way in on poison off; do
+  case "$way" in
+    on)     SG_ENV="" ;;
+    poison) SG_ENV="SCALY_POISON=1" ;;
+    off)    SG_ENV="DAZZLE_FRAME_MARK=0" ;;
+  esac
+  if ! env SCALY_HOME="$ROOT" $SG_ENV "$DZ" -2 -t fot -o "$TMP/vectorstore.$way.fot" \
+         -d "$HERE/vectorstore.dsl" "$HERE/stackgrow.sgml" > "$TMP/vectorstore.$way.err" 2>&1 \
+     || ! cmp -s "$TMP/vectorstore.$way.fot" "$HERE/vectorstore.expected.fot"; then
+    echo "framemark: FAIL (vectorstore, mark $way: the flow object tree differs from the reference's)"
+    head -3 "$TMP/vectorstore.$way.err"; rc=1
+  fi
+done
+
 rm -rf "$TMP"
 [ $rc = 0 ] && echo "framemark: PASS" || echo "framemark: FAIL"
 exit $rc

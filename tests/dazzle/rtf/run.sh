@@ -47,6 +47,7 @@ if ! tests/dazzle/build-cli.sh "$OUT" > "$OUT.build.log" 2>&1; then
 fi
 
 cp "$FOT"/*.sgml "$FOT"/*.dsl "$FOT"/*.scm "$WORK/"
+cp "$HERE"/han.sgml "$HERE"/han.dsl "$WORK/"
 
 run_case() { # name expected [expected_err] [document]
   local name="$1" expected="$2" experr="${3:-}" doc="${4:-doc.sgml}"
@@ -86,6 +87,11 @@ run_case toy10 "$HERE/toy10.expected"
 run_case toy11 "$HERE/toy11.expected"
 run_case toy12 "$HERE/toy12.expected"
 run_case toy13 "$HERE/toy13.expected"
+# Text in Han and kana: a character of JIS X 0208 is two bytes in a font of
+# character set 128 behind its Unicode number (RtfFOTBuilder::initJIS; the
+# port wrote the number and a question mark, and no such font), under a
+# language that has that character set and under one that has not.
+run_case han "$HERE/han.expected" "" han.sgml
 run_case bad  "$HERE/bad.expected" "$HERE/bad.expected.err"
 run_case bad2 "$HERE/bad2.expected" "$HERE/bad2.expected.err"
 run_case bad3 "$HERE/bad3.expected" "$HERE/bad3.expected.err"

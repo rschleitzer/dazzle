@@ -5,7 +5,7 @@
 #   tools/release-plan.sh [--only "<systems>"] [--without "<systems>"]
 #                         [--publish --repository <owner>/<name>]
 #
-#   --only      build these systems alone -- no web package, no book --, to
+#   --only      build these systems alone -- no web package, no books --, to
 #               try them, or with --publish to hand them in to the release
 #               of this commit, which must be there then (asked with gh)
 #   --without   systems a release may be laid out without: only held

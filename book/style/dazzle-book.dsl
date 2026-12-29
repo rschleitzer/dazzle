@@ -6,16 +6,22 @@
 
     The stylesheet The dazzle Book is set with: the dazy stylesheets for
     DocBook as they lie in docbook/ (a copy; docbook/dazy.outfit says of
-    what), and below what this book wants otherwise.
+    what), and below what these books want otherwise. The document is a
+    set of three books, and each is set to a file of its own by naming it
+    for the run:
 
-      SP_ENCODING=utf-8 dazzle -t pdf -o dazzle-book.pdf -d style/dazzle-book.dsl docbook/xml.dcl dazzle-book.xml
+      SP_ENCODING=utf-8 dazzle -t pdf -o dazzle-user.pdf -V '(define %set-book% "book-user")' -d style/dazzle-book.dsl docbook/xml.dcl dazzle-book.xml
+
+    (book/tools/set.sh does that for each book of the set.) Without the
+    definition the set is one file, book behind book. What is said here
+    for the pages of HTML too is said again in dazzle-book-html.dsl.
 -->
 <style-sheet>
 <style-specification use="dazy">
 <style-specification-body>
 
 ;; The contents name the chapters and their sections, not the sections of
-;; sections: the book has some four hundred of them.
+;; sections: the books have some six hundred of them.
 (define %toc-section-depth% 1)
 
 ;; What is in a document for whoever writes it is not for whoever reads

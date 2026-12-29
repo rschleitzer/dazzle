@@ -164,6 +164,10 @@ run_case toy11 "$HERE/toy11.expected"
 run_case toy12 "$HERE/toy12.expected"
 run_case toy13 "$HERE/toy13.expected"
 run_case toy14 "$HERE/toy14.expected"
+# instr: formatting-instruction is bound under every backend, and this one
+# makes nothing of it (the TeX and the HTML backend write its text: their
+# suites hold that with the same stylesheet and with hs4)
+run_case instr "$HERE/instr.expected"
 run_case bad  "$HERE/bad.expected" "$HERE/bad.expected.err"
 run_case bad2 "$HERE/bad2.expected" "$HERE/bad2.expected.err"
 run_case bad3 "$HERE/bad3.expected" "$HERE/bad3.expected.err"

@@ -8,7 +8,8 @@
 # -- the published one lives on at its commit, which is where a build that
 # declares it fetches it --, and what names the old number follows: the
 # `package <package> <old>` declarations of the other packages and programs
-# here and the version a program of the package says for itself. (The
+# here and the version a program of the package says for itself -- a line of
+# its own in a program file or a module of the package (see below). (The
 # README's `scaly install` lines name the PUBLISHED version and follow when
 # the next one is published.)
 #
@@ -48,11 +49,24 @@ n=0
 for f in $(git grep -l "^package $p $olde\$" -- '*.scaly' ':!upstream' || true); do
   sed -i.bak "s/^package $p $olde\$/package $p $new/" "$f" && rm -f "$f.bak"; n=$((n+1))
 done
-for f in "packages/$p/$new/programs"/*.scaly; do
-  [ -f "$f" ] || continue
-  sed -i.bak "s/^    StringC(\"$olde\")\$/    StringC(\"$new\")/" "$f" && rm -f "$f.bak"
+# The version a program of the package says for itself is one line of its
+# own, four blanks and `StringC("<version>")` or `String("<version>")`, in a
+# program file or in a module of the package: the engine's is in the module
+# of its command line (dazzle/Cli.scaly, `dazzle_version`), the language
+# server's in dssslls/server.scaly (`dssslls_version`).
+m=0
+for f in $(grep -rlE --include='*.scaly' "^    StringC?\\(\"$olde\"\\)\$" "packages/$p/$new" || true); do
+  sed -i.bak -E "s/^    (StringC?)\\(\"$olde\"\\)\$/    \\1(\"$new\")/" "$f" && rm -f "$f.bak"; m=$((m+1))
 done
-echo "next-version: $p $old -> $new (packages/$p/$new; $n files declare it)"
+# tools/release.sh and tools/release-web.sh stamp the engine's line and stop
+# where it is not what they look for: a renumbering that left it behind would
+# be found by the next release, and `dazzle -v` would say the old number
+# until then.
+if [ "$p" = dazzle ] && ! grep -q "^    StringC(\"$new\")\$" "packages/dazzle/$new/dazzle/Cli.scaly"; then
+  echo "next-version: FAIL -- packages/dazzle/$new/dazzle/Cli.scaly has no line '    StringC(\"$new\")': the engine would say another version than its directory, and tools/release.sh would stop at its stamp" >&2
+  exit 1
+fi
+echo "next-version: $p $old -> $new (packages/$p/$new; $n files declare it, $m say it as their own version)"
 if published "$p" "$old"; then
   echo "  $old is published: it stays what it was, at its commit."
 else

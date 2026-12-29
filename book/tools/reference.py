@@ -10,7 +10,9 @@ prints something else). The line on a name is the book's, from
 src/lines.txt, or the language server's, from expected/lines.out.
 
 build.py calls ref(what) for a directive @@ref what@@; run by itself this
-file says which names have no line and which lines have no name.
+file says which names have no line and which lines have no name, and ends
+with the status 1 where a name of the standard has none (build.py --check
+runs it so).
 """
 import json, os, re, sys
 
@@ -315,12 +317,16 @@ def ref(arg):
 
 if __name__ == '__main__':
     knowledge, said, called, symbols, own = load()
+    lacking = 0
     for kind, pick in (('form', forms()), ('procedure', procedures()), ('class', classes()),
                        ('characteristic', [{'name': x} for x in
                                            sorted(set(own_characteristics()) | {n['name'] for n in inherited()})])):
         without = [n['name'] for n in pick if not line_of(kind, n['name'])]
         print(f'{kind}: {len(pick)} names, {len(without)} without a line', *without)
+        lacking += len(without)
     for kind, where in EXTENSIONS.items():
         pick = [short(e) for e in extensions(where)]
         without = [n for n in pick if not line_of(kind, n)]
         print(f'{kind}: {len(pick)} names, {len(without)} without a line', *without)
+        lacking += len(without)
+    sys.exit(1 if lacking else 0)

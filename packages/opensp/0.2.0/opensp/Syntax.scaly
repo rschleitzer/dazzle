@@ -2,6 +2,8 @@ use scaly.memory.Page
 use opensp.Sd.Sd
 use opensp.ISet.ISet
 use opensp.StringC.StringC
+use opensp.XcharMap.XcharMap
+use opensp.SubstTable.SubstTable
 
 ; Syntax — the concrete/reference syntax (Syntax.cs).
 ;
@@ -10,12 +12,14 @@ use opensp.StringC.StringC
 ; letters/digits classified, lowercase folded to uppercase, reference
 ; quantities loaded. This is what name scanning (extendNameToken) needs.
 ;
-; Deferred to Increment B (scanner): the general-delimiter table (populated by
-; the SD parser / reference concrete syntax), standard functions (RE/RS/SPACE),
-; the s/blank/sepchar sets, reserved-name table, shortref delimiters and the
-; markup-scan table. The category table is keyed over the ASCII range (chars
-; >= 256 are always `other` in the reference syntax), so a 256-entry table
-; suffices; extend on demand when a non-ASCII naming rule appears.
+; The category of a character (`category_table`) is an XcharMap over every
+; character, and names are folded through a SubstTable, as in the original:
+; a NAMING section may declare name characters and pairs of letters anywhere
+; in the document character set (the declaration for XML names some forty
+; thousand beyond U+00FF).
+;
+; Not here: the markup-scan table of MSOCHAR/MSICHAR/MSSCHAR (the multicode
+; flag itself is kept).
 
 ; Category values (bit-ordered so nameChar == "category >= nameStart").
 define CAT_OTHER: int 0
@@ -155,6 +159,9 @@ define MAX_SD_ENTITIES: int 64
 ; Syntax::unlimited — the quantity value a `QUANTITY NONE` declaration installs.
 define SYNTAX_UNLIMITED: u32 100000000
 
+; charMax (constant.h): the last Char there is.
+define SYNTAX_CHAR_MAX: u32 0x10FFFF
+
 ; --- FUNCTION classes (Syntax::FunctionClass) ---
 define cFUNCHAR: int 0
 define cSEPCHAR: int 1
@@ -167,8 +174,11 @@ define N_SYNTAX_NAMES: int 58
 
 define Syntax
 (
-    category: Slice[u8]
-    subst: Slice[u32]
+    category_table: ref[XcharMap[u8]]    ; categoryTable_
+    var upper_subst: ref[SubstTable]     ; upperSubst_: the letters, and the pairs a NAMING section declares
+    identity_subst: ref[SubstTable]      ; identitySubst_
+    var general_subst_v: ref[SubstTable] ; generalSubst_: one of the two, by NAMECASE GENERAL
+    var entity_subst_v: ref[SubstTable]  ; entitySubst_: one of the two, by NAMECASE ENTITY
     quantity: Slice[u32]
     sets: Slice[ref[ISet]?]      ; N_SET char sets
     delim_len_v: Slice[u32]        ; per-instance general-delimiter lengths
@@ -187,9 +197,6 @@ define Syntax
     var std_names_entered: bool          ; enterStandardFunctionNames ran
     var namecase_general_flag: bool
     var namecase_entity_flag: bool
-    subst_lc_v: Slice[u32]         ; declared LC/UC substitution pairs (NAMING)
-    subst_uc_v: Slice[u32]
-    var n_subst_pairs: size_t
     shortref_simple_v: ref[ISet] ; single-char shortref delimiters
     shortref_complex_v: Slice[StringC]
     var n_shortref_complex_v: size_t
@@ -200,8 +207,9 @@ define Syntax
     init(sd: Sd)
     {
         let own_page Page.get(this)
-        category := allocate_slice[u8](own_page, 256)
-        subst := allocate_slice[u32](own_page, 256)
+        category_table := XcharMap[u8]^own_page(CAT_OTHER as u8)
+        upper_subst := SubstTable^own_page()
+        identity_subst := SubstTable^own_page()
         quantity := allocate_slice[u32](own_page, N_QUANTITY as size_t)
 
         ; per-instance general delimiters, seeded from the reference tables; the
@@ -234,46 +242,43 @@ define Syntax
             dgi := dgi + 1
         }
 
-        var i: size_t 0
-        while i < 256
-        {
-            category.put(i, CAT_OTHER as u8)
-            subst.put(i, i as u32)
-            i := i + 1
-        }
-
-        ; letters -> nameStart; lowercase folds to uppercase only under NAMECASE
-        ; GENERAL YES (the reference default). NAMECASE GENERAL NO leaves subst as
-        ; the identity map seeded above, so fold() is a no-op (setNamecaseGeneral).
+        ; letters -> nameStart, and each small letter is replaced with its
+        ; capital in the upper-case table (`subst(lc, uc)`). Whether names are
+        ; folded through that table or through the identity is NAMECASE
+        ; GENERAL's to say (setNamecaseGeneral): YES is the reference default.
         let fold_general sd.namecase_general()
         var k: int 0
         while k < 26
         {
-            let lc (sd.exec_to_internal((0x61 + k) as u8)) as size_t
-            let uc (sd.exec_to_internal((0x41 + k) as u8)) as size_t
-            category.put(lc, CAT_NAMESTART as u8)
-            category.put(uc, CAT_NAMESTART as u8)
-            if fold_general
-                subst.put(lc, uc as u32)
+            let lc (sd.exec_to_internal((0x61 + k) as u8)) as u32
+            let uc (sd.exec_to_internal((0x41 + k) as u8)) as u32
+            category_table.set_char(lc, CAT_NAMESTART as u8)
+            category_table.set_char(uc, CAT_NAMESTART as u8)
+            upper_subst.add_subst(lc, uc)
             k := k + 1
         }
+        if fold_general
+            general_subst_v := upper_subst
+        else
+            general_subst_v := identity_subst
+        entity_subst_v := identity_subst
 
         ; digits -> digit
         k := 0
         while k < 10
         {
-            let c (sd.exec_to_internal((0x30 + k) as u8)) as size_t
-            category.put(c, CAT_DIGIT as u8)
+            let c (sd.exec_to_internal((0x30 + k) as u8)) as u32
+            category_table.set_char(c, CAT_DIGIT as u8)
             k := k + 1
         }
 
         ; reference NAMING LCNMCHAR/UCNMCHAR = "-." — name characters (not
         ; name-start), so names / name tokens admit `-` and `.` (e.g. the
         ; unquoted attribute value `choose-tests`, id/idref name tokens).
-        category.put(0x2D, CAT_OTHERNAME as u8)
-        category.put(0x2E, CAT_OTHERNAME as u8)
+        category_table.set_char(0x2D, CAT_OTHERNAME as u8)
+        category_table.set_char(0x2E, CAT_OTHERNAME as u8)
 
-        i := 0
+        var i: size_t 0
         while i < N_QUANTITY
         {
             quantity.put(i, ref_q(i as int))
@@ -376,10 +381,8 @@ define Syntax
         ; DESCSET `... 160 65374 160 / 65534 2 UNUSED`, i.e. every char up to
         ; U+FFFD is a valid SGML char — which is exactly why onsgmls emits the
         ; U+FFFD that its UTF-8 decoder produces for a stray Latin-1 byte as DATA
-        ; instead of rejecting it. Only the membership of chars >= 256 matters
-        ; here (0..0xFF were already in): it is what puts Partition's high-char
-        ; slot in the undistinguished-DATA class. implySgmlChar's exact non-SGML
-        ; exclusions still do not matter for the corpus.
+        ; instead of rejecting it. implySgmlChar's exact non-SGML exclusions
+        ; do not matter for the corpus.
         let al sets[(setSgmlChar as size_t)] as ref[ISet]
         al.add_range(0, 0xFFFD)
 
@@ -441,9 +444,6 @@ define Syntax
         std_names_entered := true
         namecase_general_flag := fold_general
         namecase_entity_flag := false
-        subst_lc_v := allocate_slice[u32](own_page, MAX_SD_ENTITIES as size_t)
-        subst_uc_v := allocate_slice[u32](own_page, MAX_SD_ENTITIES as size_t)
-        n_subst_pairs := 0
         shortref_simple_v := ISet^own_page()
         shortref_complex_v := allocate_slice[StringC](own_page, MAX_SD_ENTITIES as size_t)
         n_shortref_complex_v := 0
@@ -648,35 +648,29 @@ define Syntax
         this.char_set(setNmchar).clear()
         this.char_set(setSgmlChar).clear()
         ; category: letters/digits only ('-'/'.' and any naming extensions off).
-        var c: size_t 0
-        while c < 256
-        {
-            this.category.put(c, CAT_OTHER as u8)
-            c := c + 1
-        }
+        this.category_table.set_range(0, SYNTAX_CHAR_MAX, CAT_OTHER as u8)
+        ; the upper-case table: the letters alone, as the ctor leaves it; names
+        ; are folded through the identity until NAMECASE GENERAL decides.
+        let own_page Page.get(this)
+        this.upper_subst := SubstTable^own_page()
         var k: int 0
         while k < 26
         {
-            this.category.put(((0x61 + k) as size_t), CAT_NAMESTART as u8)
-            this.category.put(((0x41 + k) as size_t), CAT_NAMESTART as u8)
+            this.category_table.set_char((0x61 + k) as u32, CAT_NAMESTART as u8)
+            this.category_table.set_char((0x41 + k) as u32, CAT_NAMESTART as u8)
+            this.upper_subst.add_subst((0x61 + k) as u32, (0x41 + k) as u32)
             k := k + 1
         }
         k := 0
         while k < 10
         {
-            this.category.put(((0x30 + k) as size_t), CAT_DIGIT as u8)
+            this.category_table.set_char((0x30 + k) as u32, CAT_DIGIT as u8)
             k := k + 1
         }
-        ; subst: identity until NAMING ... NAMECASE GENERAL decides.
         this.namecase_general_flag := false
         this.namecase_entity_flag := false
-        this.n_subst_pairs := 0
-        var si: size_t 0
-        while si < 256
-        {
-            this.subst.put(si, si as u32)
-            si := si + 1
-        }
+        this.general_subst_v := this.identity_subst
+        this.entity_subst_v := this.identity_subst
         ; names: empty (NAMES section + set_ref_names fill them).
         var rni: int 0
         while rni < N_SYNTAX_NAMES
@@ -718,8 +712,7 @@ define Syntax
         this.std_func_valid_v.put((f as size_t), 1)
         this.char_set(setMinimumData).add(c)
         this.char_set(setS).add(c)
-        if c < 256
-            this.category.put((c as size_t), CAT_S as u8)
+        this.category_table.set_char(c, CAT_S as u8)
         this.char_set(setFunctionChar).add(c)
         this.char_set(setSignificant).add(c)
         if f = fSPACE
@@ -745,8 +738,7 @@ define Syntax
         if cls = cSEPCHAR
         {
             this.char_set(setS).add(c)
-            if c < 256
-                this.category.put((c as size_t), CAT_S as u8)
+            this.category_table.set_char(c, CAT_S as u8)
             this.char_set(setBlank).add(c)
             this.char_set(setSepchar).add(c)
         }
@@ -803,75 +795,53 @@ define Syntax
     function namecase_entity(this: Syntax) returns bool
         namecase_entity_flag
 
-    ; Syntax::generalSubstTable — the 256-entry table name folding goes through
-    ; (identity under NAMECASE GENERAL NO). The grove hands it to its named node
-    ; lists, whose `normalize` folds a query name with it.
-    function general_subst(this: Syntax) returns Slice[u32]
-        subst
+    ; Syntax::generalSubstTable — the table general names are folded through
+    ; (the identity under NAMECASE GENERAL NO). The grove hands it to its named
+    ; node lists, whose `normalize` folds a query name with it.
+    function general_subst(this: Syntax) returns ref[SubstTable]
+        general_subst_v
 
-    ; NAMING ... LC/UC pair (Syntax::addSubst): recorded, and live in the
-    ; general subst table while NAMECASE GENERAL is on.
+    ; Syntax::entitySubstTable — the same for the names of entities.
+    function entity_subst(this: Syntax) returns ref[SubstTable]
+        entity_subst_v
+
+    ; Syntax::upperSubstTable
+    function upper_subst_table(this: Syntax) returns ref[SubstTable]
+        upper_subst
+
+    ; NAMING ... LC/UC pair (Syntax::addSubst): a pair of the upper-case table.
     procedure add_subst(mutable this: ref[Syntax], lc: u32, uc: u32)
-    {
-        if this.n_subst_pairs < (MAX_SD_ENTITIES as size_t)
-        {
-            this.subst_lc_v.put(this.n_subst_pairs, lc)
-            this.subst_uc_v.put(this.n_subst_pairs, uc)
-            this.n_subst_pairs := this.n_subst_pairs + 1
-        }
-        if this.namecase_general_flag and (lc < 256)
-            this.subst.put((lc as size_t), uc)
-    }
+        this.upper_subst.add_subst(lc, uc)
 
-    ; Syntax::setNamecaseGeneral: YES selects the upper-substitution table
-    ; (letters + declared pairs), NO the identity.
+    ; Syntax::setNamecaseGeneral: YES selects the upper-case table (the letters
+    ; and the declared pairs), NO the identity. The pairs of a NAMING section
+    ; have all been said when NAMECASE is read, so this is where their list is
+    ; sorted (C++ sorts when a pair is first asked for).
     procedure set_namecase_general(mutable this: ref[Syntax], b: bool)
     {
         this.namecase_general_flag := b
-        var i: size_t 0
-        while i < 256
-        {
-            this.subst.put(i, i as u32)
-            i := i + 1
-        }
-        if b = false
-            return
-        var k: int 0
-        while k < 26
-        {
-            this.subst.put(((0x61 + k) as size_t), (0x41 + k) as u32)
-            k := k + 1
-        }
-        var p: size_t 0
-        while p < this.n_subst_pairs
-        {
-            let lc this.subst_lc_v[p]
-            if lc < 256
-                this.subst.put((lc as size_t), this.subst_uc_v[p])
-            p := p + 1
-        }
+        this.upper_subst.sort()
+        if b
+            this.general_subst_v := this.upper_subst
+        else
+            this.general_subst_v := this.identity_subst
     }
 
+    ; Syntax::setNamecaseEntity
     procedure set_namecase_entity(mutable this: ref[Syntax], b: bool)
+    {
         this.namecase_entity_flag := b
+        this.upper_subst.sort()
+        if b
+            this.entity_subst_v := this.upper_subst
+        else
+            this.entity_subst_v := this.identity_subst
+    }
 
     ; entity-name fold: identity under NAMECASE ENTITY NO (both reference and
-    ; XML declarations), letters+pairs upper under YES.
+    ; XML declarations), the upper-case table under YES.
     function fold_entity(this: Syntax, c: u32) returns u32
-    {
-        if namecase_entity_flag = false
-            return c
-        if (c >= 0x61) and (c <= 0x7A)
-            return c - 0x20
-        var p: size_t 0
-        while p < n_subst_pairs
-        {
-            if (subst_lc_v[p]) = c
-                return subst_uc_v[p]
-            p := p + 1
-        }
-        c
-    }
+        entity_subst_v.get(c)
 
     ; ---- SHORTREF delimiters ------------------------------------------------
     function is_b(this: Syntax, c: u32) returns bool
@@ -1112,13 +1082,9 @@ define Syntax
         0 as u32
     }
 
+    ; categoryTable_[c]
     function category_of(this: Syntax, c: u32) returns int
-    {
-        if c >= 256
-            return CAT_OTHER
-
-        category[(c as size_t)] as int
-    }
+        category_table.get(c as i32) as int
 
     function is_name_start_character(this: Syntax, c: u32) returns bool
         category_of(c) = CAT_NAMESTART
@@ -1137,14 +1103,9 @@ define Syntax
         false
     }
 
-    ; Namecase fold (uppercase substitution for general names).
+    ; Namecase fold of general names: generalSubstTable()->subst(c).
     function fold(this: Syntax, c: u32) returns u32
-    {
-        if c >= 256
-            return c
-
-        subst[(c as size_t)]
-    }
+        general_subst_v.get(c)
 
     function get_quantity(this: Syntax, q: int) returns u32
         quantity[(q as size_t)]
@@ -1360,26 +1321,42 @@ define Syntax
     function entity_char(this: Syntax, i: size_t) returns u32
         entity_chars_v[i]
 
-    ; Extend naming rules (what the SD parser's NAMING LCNMCHAR/UCNMCHAR /
-    ; XML name-char additions do). Inclusive ranges over the ASCII table.
-    procedure add_name_start_characters(mutable this: Syntax, lo: u32, hi: u32)
+    ; Syntax::addNameCharacters (Syntax.cxx:96) — what a NAMING section's
+    ; LCNMCHAR/UCNMCHAR/NAMECHAR declare: into the set of name characters, the
+    ; significant characters and the category table, range by range.
+    procedure add_name_characters(mutable this: Syntax, cset: ref[ISet])
     {
-        var c lo
-        while (c <= hi) and (c < 256)
+        let nm char_set(setNmchar)
+        let sg char_set(setSignificant)
+        let n cset.get_count()
+        var i: size_t 0
+        while i < n
         {
-            category.put((c as size_t), CAT_NAMESTART as u8)
-            c := c + 1
+            let min cset.range_min(i)
+            let max cset.range_max(i)
+            nm.add_range(min, max)
+            sg.add_range(min, max)
+            category_table.set_range(min, max, CAT_OTHERNAME as u8)
+            i := i + 1
         }
     }
 
-    procedure add_name_characters(mutable this: Syntax, lo: u32, hi: u32)
+    ; Syntax::addNameStartCharacters (Syntax.cxx:107) — the same for
+    ; LCNMSTRT/UCNMSTRT/NAMESTRT.
+    procedure add_name_start_characters(mutable this: Syntax, cset: ref[ISet])
     {
-        var c lo
-        while (c <= hi) and (c < 256)
+        let ns char_set(setNameStart)
+        let sg char_set(setSignificant)
+        let n cset.get_count()
+        var i: size_t 0
+        while i < n
         {
-            if (category[(c as size_t)] as int) = CAT_OTHER
-                category.put((c as size_t), CAT_OTHERNAME as u8)
-            c := c + 1
+            let min cset.range_min(i)
+            let max cset.range_max(i)
+            ns.add_range(min, max)
+            sg.add_range(min, max)
+            category_table.set_range(min, max, CAT_NAMESTART as u8)
+            i := i + 1
         }
     }
 
@@ -1442,12 +1419,81 @@ define Syntax
         if syn.is_name_character(0x7E)
             return -14
 
-        syn.add_name_characters(0x7E, 0x7E)
+        let anchor StringC("x")
+        let host Page.get(anchor.data_ptr())
+        let tilde ISet^host()
+        tilde.add(0x7E)
+        syn.add_name_characters(tilde)
         if syn.is_name_character(0x7E) = false
             return -14
 
         if syn.is_name_start_character(0x7E)
             return -15
+
+        ; ... and so does a character anywhere in the character set: Greek
+        ; capitals and a letter beyond U+FFFF begin a name, the combining
+        ; marks continue one, and all of them are significant.
+        if syn.is_name_start_character(0x3A9)
+            return -70
+        if syn.is_name_character(0x301)
+            return -71
+        let greek ISet^host()
+        greek.add_range(0x391, 0x3A9)
+        greek.add_range(0x3B1, 0x3C9)
+        greek.add(0x20000)
+        syn.add_name_start_characters(greek)
+        let marks ISet^host()
+        marks.add_range(0x300, 0x345)
+        syn.add_name_characters(marks)
+        if syn.is_name_start_character(0x3A9) = false
+            return -72
+        if syn.is_name_start_character(0x20000) = false
+            return -73
+        if syn.is_name_start_character(0x20001)
+            return -74
+        if syn.is_name_character(0x301) = false
+            return -75
+        if syn.is_name_start_character(0x301)
+            return -76
+        if syn.char_set(setNameStart).contains(0x3A9) = false
+            return -77
+        if syn.char_set(setNmchar).contains(0x301) = false
+            return -78
+        if syn.char_set(setSignificant).contains(0x20000) = false
+            return -79
+        if syn.category_of(0x10FFFF) <> CAT_OTHER
+            return -80
+
+        ; a pair of letters beyond the first 256 folds as the ASCII ones do,
+        ; for general names while NAMECASE GENERAL is YES and for the names of
+        ; entities only when NAMECASE ENTITY is.
+        if syn.fold(0x3C9) <> 0x3C9
+            return -81
+        syn.add_subst(0x3C9, 0x3A9)
+        syn.add_subst(0x3B1, 0x391)
+        syn.set_namecase_general(true)
+        if syn.fold(0x3C9) <> 0x3A9
+            return -82
+        if syn.fold(0x3B1) <> 0x391
+            return -83
+        if syn.fold(0x3B2) <> 0x3B2
+            return -84
+        if syn.fold(0x61) <> 0x41
+            return -85
+        if syn.fold_entity(0x3C9) <> 0x3C9
+            return -86
+        syn.set_namecase_entity(true)
+        if syn.fold_entity(0x3C9) <> 0x3A9
+            return -87
+        if syn.fold_entity(0x61) <> 0x41
+            return -88
+        syn.set_namecase_entity(false)
+        syn.set_namecase_general(false)
+        if syn.fold(0x3C9) <> 0x3C9
+            return -89
+        if syn.fold(0x61) <> 0x61
+            return -90
+        syn.set_namecase_general(true)
 
         ; --- Increment B: delimiters, sets, standard functions ---
 

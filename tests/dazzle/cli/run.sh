@@ -235,7 +235,7 @@ if [ "$errOrder" != "$(cat "$HERE/order.expected.err")" ]; then
   exit 1
 fi
 
-# --- 14: the getopt clone surface (S85) -------------------------------------
+# --- 14: the getopt clone surface -------------------------------------------
 # Options.scaly wired into the CLI: clustered shorts, attached option args,
 # unique-prefix long names, `--`, the ?/-/= error renderings, -h/-v, -t
 # prefix matching + unknownType, empty -o, -d SYSID#ID selection, default
@@ -490,6 +490,103 @@ fi
 ( cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -G -f "$W14/messages" -t sgml -d trace.dsl suite.sgml >/dev/null 2>"$W14/ferr"; echo $? > "$W14/rc" )
 if [ "$(cat "$W14/rc")" -ne 1 ] || [ -s "$W14/ferr" ] || [ "$(sed "s|^$OUT|PROG|" "$W14/messages")" != "$want11" ]; then
   echo "dazzle-cli: FAIL -f with a stylesheet's messages"; cat "$W14/ferr"
+  exit 1
+fi
+#   -f takes what a BACKEND says by hand too: the line for the file of an
+#   `entity` that cannot be opened was written to descriptor 2 whatever -f
+#   said (the standard error output is empty now, and the file has the line)
+gotF="$(SCALY_HOME="$ROOT" "$OUT" -f "$W14/said" -t sgml -d "$HERE/entityfall.dsl" "$HERE/axis.sgml" 2>"$W14/ferr")"; rcF=$?
+if [ "$rcF" -ne 1 ] || [ "$gotF" != "FALLBACK" ] || [ -s "$W14/ferr" ] \
+   || [ "$(sed "s|^$OUT|PROG|" "$W14/said")" != 'PROG:E: cannot open output file "no_such_dir/out.txt" (No such file or directory)' ]; then
+  echo "dazzle-cli: FAIL -f with a backend's own message (rc=$rcF)"
+  echo "  file: $(cat "$W14/said")"; echo "  err:  $(cat "$W14/ferr")"
+  exit 1
+fi
+#   ... and so for every line a backend or the driver puts together by
+#   hand: with -f the whole of what the run says is in the file, in the
+#   order it was said, and nothing is on the standard error -- the warnings
+#   of the MIF and of the TeX backend among the interpreter's messages, a
+#   file the HTML backend cannot write (a directory of its name lies
+#   there), and a file of a MIF book. (What the command itself says wrong
+#   is said on the standard error before the file of -f is opened, here as
+#   in the reference.)
+WF="$W14/by-hand"; mkdir -p "$WF/out.css" "$WF/1.mif"
+cp "$ROOT"/tests/dazzle/fot/*.sgml "$ROOT"/tests/dazzle/fot/*.dsl "$ROOT"/tests/dazzle/fot/*.scm "$WF/"
+printf '<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN">\n(element doc (process-children))\n(element p (make simple-page-sequence (make paragraph (process-children))))\n' > "$WF/book.dsl"
+printf '<!DOCTYPE doc [<!ELEMENT doc - - (p+)><!ELEMENT p - - (#PCDATA)>]><doc><p>one</p><p>two</p></doc>\n' > "$WF/book.sgml"
+by_hand() { # name want-status expected-file-or-line args...
+  local name="$1" wrc="$2" want="$3"; shift 3
+  rm -f "$WF/said"
+  ( cd "$WF" && SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML "$OUT" -f said "$@" > /dev/null 2> "$WF/err" ); local rc=$?
+  local got; got="$(sed 's/^[^:]*:/PROG:/' "$WF/said" 2>/dev/null)"
+  [ -f "$want" ] && want="$(cat "$want")"
+  if [ "$rc" -ne "$wrc" ] || [ -s "$WF/err" ] || [ "$got" != "$want" ]; then
+    echo "dazzle-cli: FAIL -f with a line written by hand, $name (rc=$rc)"
+    echo "  want: $want" | head -4; echo "  file: $got" | head -4; echo "  err:  $(head -3 "$WF/err")"
+    exit 1
+  fi
+}
+by_hand "the MIF backend's warnings" 1 "$ROOT/tests/dazzle/mif/bad4.expected.err" -t mif -o o.mif -d bad4.dsl tdoc.sgml
+by_hand "the TeX backend's warnings" 0 "$ROOT/tests/dazzle/tex/toy10.expected.err" -t tex -o o.tex -d toy10.dsl doc.sgml
+by_hand "a file the HTML backend cannot write" 1 'PROG:E: cannot open output file "out.css" (Is a directory)' -t html -o out.html -d toy1.dsl doc.sgml
+by_hand "a file of a MIF book" 1 'PROG:E: MIF: cannot open output file "1.mif" (Is a directory)' -t mif -o book.mif -d book.dsl book.sgml
+#   what the load of the specification said is not lost where the run ends
+#   behind it for a file that cannot be created: the output file, and the
+#   file of --locations (the syntax error of order.dsl was dropped, and the
+#   user learned of the file alone)
+( cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -t fot -o "$W14/no_such_dir/o.fot" -d order.dsl order.sgml > /dev/null 2>"$W14/herr"; echo $? > "$W14/rc" )
+check_err "held messages, an output file that cannot be created" "$(cat "$W14/rc")" 1 "$W14/herr" \
+  'PROG:order.dsl:4:14:E: missing closing parenthesis' \
+  "PROG:E: cannot open output file \"$W14/no_such_dir/o.fot\" (No such file or directory)"
+( cd "$HERE" && SCALY_HOME="$ROOT" "$OUT" -t canvas -o "$W14/o.json" --locations "$W14/no_such_dir/l.json" -d order.dsl order.sgml > /dev/null 2>"$W14/herr"; echo $? > "$W14/rc" )
+check_err "held messages, a --locations file that cannot be created" "$(cat "$W14/rc")" 1 "$W14/herr" \
+  'PROG:order.dsl:4:14:E: missing closing parenthesis' \
+  "PROG:E: cannot open output file \"$W14/no_such_dir/l.json\" (No such file or directory)"
+if [ -e "$W14/o.json" ]; then
+  echo "dazzle-cli: FAIL a --locations file that cannot be created: the page description was written all the same"; exit 1
+fi
+#   a file of a MIF book's component that cannot be written (a directory of
+#   its name lies there) is an error of the run: said, status 1 -- it was
+#   said and the status 0, as the reference's; the name in quotes, as the
+#   reference writes an argument of a message
+mkdir -p "$W14/mifbook/1.mif"
+printf '<!DOCTYPE doc [<!ELEMENT doc - - (p+)><!ELEMENT p - - (#PCDATA)>]><doc><p>one</p><p>two</p></doc>\n' > "$W14/mifbook/doc.sgml"
+printf '<!DOCTYPE style-sheet PUBLIC "-//James Clark//DTD DSSSL Style Sheet//EN">\n(element doc (process-children))\n(element p (make simple-page-sequence (make paragraph (process-children))))\n' > "$W14/mifbook/book.dsl"
+( cd "$W14/mifbook" && SCALY_HOME="$ROOT" "$OUT" -t mif -o book.mif -d book.dsl doc.sgml > /dev/null 2>"$W14/merr"; echo $? > "$W14/rc" )
+if [ "$(cat "$W14/rc")" -ne 1 ] || ! grep -q ':E: MIF: cannot open output file "1.mif" (' "$W14/merr" || [ ! -s "$W14/mifbook/2.mif" ] || [ ! -s "$W14/mifbook/book.mif" ]; then
+  echo "dazzle-cli: FAIL a file of a MIF book that cannot be written (rc=$(cat "$W14/rc"))"; cat "$W14/merr"; ls "$W14/mifbook"
+  exit 1
+fi
+#   A specification that is USED (external-specification) is parsed with
+#   what the command line gave the parse of the one that is named: -i
+#   reaches a marked section of it, -c the catalog it needs, -D finds it in
+#   a search directory -- and beside the stylesheet when the engine is
+#   started elsewhere --, -w says its warnings, and -R keeps it from being
+#   read where it lies outside the search directories. (It was parsed with
+#   the engine's catalog alone, and its name was opened from the directory
+#   the engine was started in.) The first five are the reference's answers.
+ext_case() { # name want-status want-output want-error-pattern directory args...
+  local name="$1" wrc="$2" wout="$3" werr="$4" dir="$5"; shift 5
+  local got; got="$(cd "$HERE/ext/$dir" && SCALY_HOME="$ROOT" "$OUT" "$@" 2>"$W14/xerr")"; local rc=$?
+  if [ "$rc" -ne "$wrc" ] || [ "$got" != "$wout" ] \
+     || { [ -z "$werr" ] && [ -s "$W14/xerr" ]; } || { [ -n "$werr" ] && ! grep -q "$werr" "$W14/xerr"; }; then
+    echo "dazzle-cli: FAIL an external specification, $name (rc=$rc)"
+    echo "  got:  $(printf '%s' "$got" | cat -v)"; echo "  err:  $(cat "$W14/xerr")"
+    exit 1
+  fi
+}
+ext_case "without -i" 0 "top plain lib plain" "" . -t sgml -d itop.dsl doc.sgml
+ext_case "-i" 0 "top fancy lib fancy" "" . -i fancy -t sgml -d itop.dsl doc.sgml
+ext_case "-c" 0 "lib catalogued" "" . -c cat/catalog -t sgml -d ctop.dsl doc.sgml
+ext_case "-D, found in a search directory" 0 "lib searched" "" . -D found -t sgml -d stop.dsl doc.sgml
+ext_case "-D, started elsewhere" 0 "top plain lib plain" "" cat -D ../found -t sgml -d ../itop.dsl ../doc.sgml
+ext_case "-D, started elsewhere, found in a search directory" 0 "lib searched" "" cat -D ../found -t sgml -d ../stop.dsl ../doc.sgml
+ext_case "-R, under a search directory" 0 "top plain lib plain" "" . -R -D . -t sgml -d itop.dsl doc.sgml
+ext_case "-R, outside the search directories" 1 "onetwo" 'cannot find "./../ilib.dsl"; tried $' found -R -D . -t sgml -d rtop.dsl doc.sgml
+#   (-w: the warning of the document type is said for each of the two parses)
+( cd "$HERE/ext" && SCALY_HOME="$ROOT" "$OUT" -w unused-param -t sgml -d itop.dsl doc.sgml >/dev/null 2>"$W14/xerr" )
+if [ "$(grep -c ':W: unused parameter entity "DSSSLDTD"' "$W14/xerr")" != 2 ]; then
+  echo "dazzle-cli: FAIL an external specification, -w: $(grep -c ':W:' "$W14/xerr") warnings, 2 expected"; cat "$W14/xerr"
   exit 1
 fi
 #   -D does not keep the stylesheet from being read (with a search directory

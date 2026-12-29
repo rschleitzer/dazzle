@@ -108,5 +108,8 @@ run_case hs2
 # the name is cut at the first space, an unknown ID and the empty string
 # both yield an HREF-less anchor.
 run_case hs3
+# hs4: formatting-instruction, whose text the HTML backend puts into the
+# page as markup (the reference's HtmlFOTBuilder::formattingInstruction)
+run_case hs4
 
 echo "dazzle-html: PASS"

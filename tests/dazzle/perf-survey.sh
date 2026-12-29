@@ -9,15 +9,16 @@
 #   DAZZLE_BIN   port DSSSL CLI      (default: build it into a temp dir)
 #   REF_ONSGMLS  reference parser    (default: /usr/local/bin/onsgmls, else PATH)
 #   REF_JADE     reference engine    (default: dazzle, else openjade)
-#   DAZZLEDOC    DocBook workload    (default: $HOME/repos/dazzledoc)
-#   CLAML        ClaML workload      (no default — the corpus lives in a
-#                                     local-only repo, see the note below)
+#   DAZZLEDOC    DocBook workload    (default: a checkout named dazzledoc
+#                                     beside this repository)
+#   CLAML        ClaML workload      (no default — such a corpus is nobody's
+#                                     to put into this tree, see the note below)
 #
 # Paths of your own machine do not belong in this file. Put them in the
 # gitignored `tests/dazzle/perf-survey.local` instead, which is sourced when
 # CLAML is not already in the environment:
 #
-#   CLAML=$HOME/repos/<repo>/<path-to-claml-corpus>
+#   CLAML=<the directory of your ClaML documents>
 #
 # The two external corpora are optional; missing ones are skipped with a note.
 # Each row first runs both sides ONCE and diffs the output — a row whose output
@@ -34,7 +35,7 @@ REF_ONSGMLS="${REF_ONSGMLS:-}"
 if [ -z "$REF_ONSGMLS" ]; then
   # ★The same doctrine as REF_JADE below, and it took until 2026-08-08 to apply
   # it here: the right reference is the OpenSP built from the PORTING SOURCE
-  # (~/repos/dazzle/opensp -> /usr/local/bin), not whatever `onsgmls` is on
+  # (upstream/opensp of this repository -> /usr/local/bin), not whatever `onsgmls` is on
   # PATH.  A distribution build (MacPorts, Homebrew) of the same 1.5.2 carries
   # a CONSTANT ~4 MB more RSS on every workload — it links libintl, which the
   # porting build does not — and that offset silently flattered every parse row
@@ -53,7 +54,7 @@ if [ -z "$REF_JADE" ]; then
   # a port defect (measured 2026-08-01; the port matches dazzle byte for byte).
   if command -v dazzle >/dev/null 2>&1; then REF_JADE=dazzle; else REF_JADE=openjade; fi
 fi
-DAZZLEDOC="${DAZZLEDOC:-$HOME/repos/dazzledoc}"
+DAZZLEDOC="${DAZZLEDOC:-$ROOT/../dazzledoc}"
 if [ -z "${CLAML:-}" ] && [ -f "$HERE/perf-survey.local" ]; then
   . "$HERE/perf-survey.local"
 fi
