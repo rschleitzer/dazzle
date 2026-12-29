@@ -103,6 +103,29 @@ actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(
 check('... and a fix binds the name with a let around the rest',
   actions.length === 1 && applied(text[main], actions[0].edit.changes[uri(main)]).includes('(define (twice length)\n  (let ((half (/ length 2)))\n  (* 2 length)))'), actions);
 found = await edited(main, '\n  (define half (/ length 2))', '');
+// ... and with markup before the head, behind it, and before the name: the
+// same problem, and the names it binds are bound for the rest of the body
+found = await edited(main, '(define (twice length)\n  (* 2 length))', '(define (twice length)\n  (<!-- a half --> define <!-- its name --> half (/ length 2))\n  (* 4 half))');
+check('a definition inside a body with a comment before its head is the same problem, and its name is bound behind it',
+  codes(found) === 'inner-define' && found[0].severity === 1 && found[0].range.start.character === 2, found);
+actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(main) }, range: found[0].range, context: { diagnostics: found } });
+check('... and the fix binds the name and keeps the comments',
+  actions.length === 1 && applied(text[main], actions[0].edit.changes[uri(main)]).includes('(define (twice length)\n  (let ((<!-- a half --> <!-- its name --> half (/ length 2)))\n  (* 4 half)))'), actions);
+found = await edited(main, '(<!-- a half --> define <!-- its name --> half (/ length 2))', '( ; a half\n   define ; its name\n   half (/ length 2))');
+actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(main) }, range: found[0].range, context: { diagnostics: found } });
+check('... those behind a semicolon too',
+  codes(found) === 'inner-define' && actions.length === 1 && applied(text[main], actions[0].edit.changes[uri(main)]).includes('(let ((; a half\n   ; its name\n   half (/ length 2)))\n  (* 4 half)))'), actions);
+found = await edited(main, '( ; a half\n   define ; its name\n   half (/ length 2))\n  (* 4 half)', '(<!-- a part --> define (<!-- its name --> half by) (<!-- inside --> define two 2) (/ by two))\n  (* 4 (half length))');
+check('... a procedure defined so binds its name and its arguments, and one inside it is a problem of its own',
+  codes(found) === 'inner-define inner-define' && found.every(d => d.severity === 1), found);
+{
+  const outer = found.filter(d => d.range.start.character === 2);
+  actions = await c.request('textDocument/codeAction', { textDocument: { uri: uri(main) }, range: outer[0]?.range ?? found[0].range, context: { diagnostics: outer } });
+  check('... and the fix makes a lambda of it',
+    actions.length === 1 && applied(text[main], actions[0].edit.changes[uri(main)]).includes('(letrec ((<!-- a part --> <!-- its name --> half (lambda ( by) (<!-- inside --> define two 2) (/ by two))))\n  (* 4 (half length))))'), actions);
+}
+found = await edited(main, '(<!-- a part --> define (<!-- its name --> half by) (<!-- inside --> define two 2) (/ by two))\n  (* 4 (half length))', '(* 2 length)');
+check('... and the file is what it was', text[main] === readFileSync(join(data, 'main.dsl'), 'utf8') && found.length === 0, found);
 found = await edited(main, '(define %body-size% 10pt)', '(define %body-size% 10pt)\n(define %body-size% 11pt)');
 check('a name defined twice in one specification is the error the engine makes of it',
   codes(found) === 'defined-twice' && found[0].severity === 1 && found[0].relatedInformation[0].location.range.start.line === 9, found);

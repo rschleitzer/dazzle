@@ -11,8 +11,8 @@
 # in memory, filled from the disk as the program names a file and written
 # back when it ends (the host's run.mjs). The same fixtures, the same goldens
 # as the native program: a PDF or a page description made in a page is the
-# one made on the command line. framemark is not here: it tests the engine's
-# unit tests through the JIT, not the program.
+# one made on the command line. framemark is not here: it measures how the
+# native program gives its memory back.
 #
 # Needs a wasi-sdk and node; SKIPPED by name without either.
 

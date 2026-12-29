@@ -134,14 +134,24 @@ function* content_tokens(text) {
 // from the description -- into the place x, y, width, height (canvas pixels,
 // y down): the paths of its content, stroked and filled with their colours,
 // line widths, caps, joins and dashes. Text and images within it are not
-// drawn, nor what an extended graphics state (gs) would change.
+// drawn, nor what an extended graphics state (gs) would change. A page that
+// is shown turned says so (`turn`, degrees clockwise): the box and the content
+// are as they stand in the file, the place is that of the page as shown.
 function draw_form(ctx, form, x, y, width, height) {
   const [bx, by, bw, bh] = form.box.map(v => v / 1000);
   if (bw <= 0 || bh <= 0) return;
   ctx.save();
-  // from the form's space (points, y going up) onto its place
-  const sx = width / bw, sy = height / bh;
-  ctx.transform(sx, 0, 0, -sy, x - bx * sx, y + (by + bh) * sy);
+  // from the form's space (points, y going up) onto its place: where its
+  // lower left corner comes to lie, and where its two axes point from there
+  const turn = form.turn ?? 0;
+  const [left, top, xx, xy, yx, yy] = turn === 90 ? [0, 0, 0, 1, 1, 0]
+    : turn === 180 ? [1, 0, -1, 0, 0, 1]
+    : turn === 270 ? [1, 1, 0, -1, -1, 0]
+    : [0, 1, 1, 0, 0, -1];
+  ctx.translate(x, y);
+  ctx.scale(width, height);
+  ctx.transform(xx / bw, xy / bw, yx / bh, yy / bh, left, top);
+  ctx.translate(-bx, -by);
   ctx.beginPath();
   ctx.rect(bx, by, bw, bh);
   ctx.clip();

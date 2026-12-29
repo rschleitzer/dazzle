@@ -37,6 +37,11 @@
 # constants are the k-th value k * 10 -- set apart as boxes, spaced by
 # class, the scripts and the fraction placed by those constants.
 #
+# placed: an external graphic that is a PDF (placed/): the same page as it
+# is, asked by its /Rotate to be shown turned by 90, 180 and 270 degrees, and
+# a part of it (/CropBox) turned by 90 -- each at the size it is shown in, in
+# the PDF by the matrix of its form, in the page description by its "turn".
+#
 # goto: links within the document -- a contents whose entries go to their
 # sections, each on a page of its own (node-list-address): a destination
 # named where each section begins, after the section's ID, each entry a link
@@ -234,6 +239,7 @@ cp "$HERE"/*.sgml "$HERE"/*.dsl "$HERE"/*.png "$HERE"/*.svg "$WORK/"
 cp -R "$HERE/fonts" "$WORK/fonts"
 cp -R "$HERE/mathfonts" "$WORK/mathfonts"
 cp -R "$HERE/patterns" "$WORK/patterns"
+cp -R "$HERE/placed" "$WORK/placed"
 
 run_case() { # name [font directories [directories of patterns]]
   local name="$1"
@@ -291,6 +297,17 @@ run_case goto
 run_case outline
 run_case svg fonts
 run_case shapes fonts
+run_case placed
+# the two outputs of one placed page say the same of it: the size its place
+# has, which way it is turned
+forms=$(LC_ALL=C grep -a '/Subtype /Form' "$WORK/placed.out.pdf" | sed 's/.*Matrix \[\([^]]*\)\].*/\1/' | awk '{ print ($1 > 0 ? 0 : $2 < 0 ? 90 : $1 < 0 ? 180 : 270) }' | tr '\n' ' ')
+turns=$(LC_ALL=C grep -o '"form":{[^}]*}' "$WORK/placed.out.json" | sed -e '/"turn":/!s/.*/0/' -e 's/.*"turn":\([0-9]*\)}$/\1/' | tr '\n' ' ')
+drawn=$(LC_ALL=C grep -a ' Do Q$' "$WORK/placed.out.pdf" | awk '{ print $2 * 1000 "x" $5 * 1000 }' | tr '\n' ' ')
+placed=$(LC_ALL=C grep -o '\["image",[^]]*\]' "$WORK/placed.out.json" | awk -F, '{ print $4 "x" $5 }' | tr '\n' ' ')
+if [ "$forms" != "0 90 180 270 90 " ] || [ "$turns" != "$forms" ] || [ "$drawn" != "80000x40000 40000x80000 80000x40000 40000x80000 20000x60000 " ] || [ "$placed" != "$drawn" ]; then
+  echo "dazzle-pdf: FAIL placed (turned in the PDF: $forms; in the page description: $turns; drawn: $drawn; placed: $placed)"
+  exit 1
+fi
 run_case areas
 run_case footnotes
 run_case keeps
@@ -369,6 +386,62 @@ done
     "$OUT" -t pdf -d book.dsl book.sgml 2> /dev/null )
 if ! cmp -s "$HERE/book.expected.pdf" "$WORK/book.pdf"; then
   echo "dazzle-pdf: FAIL default-output-name"; exit 1
+fi
+
+# The directories of fonts and of patterns are a list, separated as the
+# system separates one: `;` with MS-DOS file names (a Windows process has
+# them, SP_FILENAMES says it elsewhere), where a colon belongs to a drive and
+# a backslash separates directories; else `:`. The same pages come of either;
+# the control is each list read the other way, which finds no file.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) drive=$(cygpath -w "$WORK") ;;
+  *) mkdir "$WORK/c:"; cp -R "$WORK/fonts" "$WORK/patterns" "$WORK/c:/"; drive='c:' ;;
+esac
+listed() { # document, SP_FILENAMES, the variable, its value: the description, its paths those of fonts/
+  ( cd "$WORK" && env DAZZLE_FONTS= DAZZLE_HYPHENATION= SP_FILENAMES="$2" "$3=$4" SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML \
+      "$OUT" -t canvas -o listed.json -d "$1.dsl" "$1.sgml" 2>&1 ) || return 1
+  sed -E 's|"file":"[^"]*/(fonts/[^"/]*)"|"file":"\1"|g' "$WORK/listed.json"
+}
+for one in fonts:DAZZLE_FONTS:fonts hyphens:DAZZLE_HYPHENATION:patterns; do
+  doc=${one%%:*}; rest=${one#*:}; variable=${rest%%:*}; there=${rest#*:}
+  want=$(cat "$HERE/$doc.expected.json")
+  if [ "$(listed "$doc" msdos "$variable" "nowhere;$drive\\$there")" != "$want" ]; then
+    echo "dazzle-pdf: FAIL $variable is not a list as a system with MS-DOS file names has it"; exit 1
+  fi
+  if [ "$(listed "$doc" posix "$variable" "nowhere:$there")" != "$want" ]; then
+    echo "dazzle-pdf: FAIL $variable is not a list as a POSIX system has it"; exit 1
+  fi
+  if [ "$(listed "$doc" msdos "$variable" "nowhere:$there")" = "$want" ] || [ "$(listed "$doc" posix "$variable" "nowhere;$there")" = "$want" ]; then
+    echo "dazzle-pdf: FAIL $variable is separated by both characters"; exit 1
+  fi
+done
+
+# A document that sets no page: a PDF has one at least, so no file is made of
+# it, and that is what is said, with exit code 1 -- not that a file could not
+# be opened; a file of that name stays what it was. The page description of
+# such a document is one without a page.
+printf '(root (empty-sosofo))\n' > "$WORK/nothing.dsl"
+nothing() { ( cd "$WORK" && SCALY_HOME="$ROOT" SP_CHARSET_FIXED=YES SP_ENCODING=XML "$OUT" -t "$1" -o "$2" -d nothing.dsl book.sgml 2> nothing.err ); }
+printf 'before' > "$WORK/there.pdf"
+for f in nothing.pdf there.pdf; do
+  nothing pdf "$f"; rc=$?
+  if [ "$rc" -ne 1 ] || [ "$(sed 's/^[^:]*:/PROG:/' "$WORK/nothing.err")" != "PROG:E: output file \"$f\" not written: the document sets no page" ]; then
+    echo "dazzle-pdf: FAIL no page (rc=$rc)"; cat "$WORK/nothing.err"; exit 1
+  fi
+done
+if [ -e "$WORK/nothing.pdf" ] || [ "$(cat "$WORK/there.pdf")" != before ]; then
+  echo "dazzle-pdf: FAIL no page: a file was made"; exit 1
+fi
+# after an error that is the reason, that error alone is said
+printf '(root (make table-cell))\n' > "$WORK/nothing.dsl"
+nothing pdf nothing.pdf; rc=$?
+if [ "$rc" -ne 1 ] || [ -e "$WORK/nothing.pdf" ] || ! grep -q 'table-cell flow object not inside a table' "$WORK/nothing.err" || grep -q 'sets no page' "$WORK/nothing.err"; then
+  echo "dazzle-pdf: FAIL no page after an error (rc=$rc)"; cat "$WORK/nothing.err"; exit 1
+fi
+printf '(root (empty-sosofo))\n' > "$WORK/nothing.dsl"
+nothing canvas nothing.json; rc=$?
+if [ "$rc" -ne 0 ] || [ -s "$WORK/nothing.err" ] || ! grep -q '"pages":\[\]}' "$WORK/nothing.json"; then
+  echo "dazzle-pdf: FAIL no page: the page description (rc=$rc)"; cat "$WORK/nothing.err"; exit 1
 fi
 
 # a file that cannot be written is reported, with exit code 1.

@@ -63,8 +63,10 @@ One backend the original does not have, in the Scaly engine only: PDF
 (`-t pdf`). It sets the pages itself and writes them with the
 [pdf](https://github.com/rschleitzer/pdf) package. It is rudimentary: simple
 page sequences with headers and footers, paragraphs, display groups, line
-fields, leaders, rules, external graphics (JPEG, PNG, and SVG drawn as
-paths of the page: shapes, paths, groups and their transforms, a viewBox)
+fields, leaders, rules, external graphics (JPEG, PNG, SVG drawn as
+paths of the page: shapes, paths, groups and their transforms, a viewBox;
+and the first page of a PDF that is a drawing too, without an embedded
+font or an image, as a reader shows it: cropped and turned as the file says)
 and tables — enough to
 set a book with the DocBook print stylesheets, and not more. Beyond that it
 sets page sequences by page models (several regions, the ports that fill
@@ -357,8 +359,9 @@ at least before and behind the hyphen (2 each), and what the engine has for
 a soft hyphen of the document -- `hyphenation-ladder-count:` and the zone,
 the stretch and the next character of its own characteristics -- deciding
 whether a line ends there. The engine carries no patterns. It reads them
-from the directories `DAZZLE_HYPHENATION` names (separated by colons, as
-`DAZZLE_FONTS`): `hyph-<language>-<country>.pat.txt`, else
+from the directories `DAZZLE_HYPHENATION` names (separated by colons, on
+Windows by semicolons, as `DAZZLE_FONTS`):
+`hyph-<language>-<country>.pat.txt`, else
 `hyph-<language>.pat.txt`, the names in lower case, a pattern a line in
 UTF-8 -- letters with the numbers between them, a dot for an end of the
 word, as TeX has them and as the text files of its `hyph-utf8` collection
@@ -485,7 +488,9 @@ directories, by the family name and style each file states, and embedded
 with the glyphs the document uses; the text may be any Unicode the font has.
 For a family the system lacks, its usual sans serif, serif or typewriter face
 is taken instead. `DAZZLE_FONTS` names the directories to look in, separated
-by colons, in place of the system's. Where no file is found, the text is set
+by colons (on Windows, where a colon belongs to a drive, by semicolons, as
+the variables of the parser), in place of the system's. Where no file is
+found, the text is set
 in a standard font (Helvetica, Times, Courier), which has the characters of
 Windows code page 1252 only.
 

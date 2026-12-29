@@ -48,8 +48,9 @@
 #
 # This script therefore does two things: it pins our output, AND it asserts the
 # reference still deviates. If the reference ever agrees with us, the deviation
-# is gone and the doctrine decision above should be revisited — the script says
-# so loudly instead of passing quietly.
+# is gone, and a pin of what is gone is no test: the script FAILS and says so,
+# and it goes with deviation-expected.txt. (Where no reference is on the PATH
+# only the first half is held, and the script says that.)
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -130,13 +131,14 @@ else
 fi
 
 # Second half: is the reference still broken here? If it agrees with us, the
-# deviation has disappeared and the decision to keep it should be revisited.
+# deviation has disappeared, by a change on either side.
 if command -v onsgmls >/dev/null 2>&1; then
   run_matrix onsgmls "$WORK/ref.txt"
   if diff -q "$WORK/ours.txt" "$WORK/ref.txt" > /dev/null; then
-    echo "deviation: NOTE — the reference now AGREES with us in every cell."
-    echo "  The deviation documented in this script no longer exists; consider"
-    echo "  deleting this suite."
+    echo "deviation: FAIL — the reference does the same in every cell: the"
+    echo "  deviation is gone. Delete this script and deviation-expected.txt, do"
+    echo "  not keep them."
+    rc=1
   else
     echo "deviation: confirmed — the reference still differs ($(diff "$WORK/ours.txt" "$WORK/ref.txt" | grep -c '^<') golden lines)"
   fi

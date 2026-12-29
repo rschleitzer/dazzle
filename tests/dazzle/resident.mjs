@@ -23,7 +23,7 @@
 // together, for whoever asks next (as a page has it), or -- with SCALY_POISON
 // in the environment -- it hands each back at once. Which four are kept
 // depends on the order they were released in, so with keeping the memory of
-// an instance comes to rest late and in steps of a quarter megabyte, at a
+// an instance comes to rest late and in steps of up to half a megabyte, at a
 // round that moves with everything allocated before: the build, the length
 // of the directory's name, the environment the instance copies. A measure
 // that is to say "no growth" exactly must not see that, so the instances
