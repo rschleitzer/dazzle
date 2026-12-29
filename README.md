@@ -757,7 +757,8 @@ A release holds more than the programs, each with its checksum, and
 - `dazzle-<day>-<commit>-install.pdf`, `...-user.pdf`, `...-developer.pdf`
   -- [The dazzle Book](#the-book), its three books: Installation, the User's
   Guide, the Developer's Guide, each set by the engine of that release on
-  Linux, in the Liberation fonts.
+  Linux, in the Liberation fonts; and the same three in German,
+  `...-install.de.pdf`, `...-user.de.pdf`, `...-developer.de.pdf`.
 
 Installation is the book on all of the above and on what comes after it:
 what a release holds, the two scripts and an archive fetched by hand, what a
@@ -829,7 +830,10 @@ repository itself generates, `dssslls` optimised, and nothing is packed
 that did not regenerate that repository's checked-in files byte for byte and
 pass the engine's suites --, `tools/release-web.sh` the modules for a web
 page, `tools/release-vsix.sh` the packages of the extension from the
-archives, `tools/release-book.sh` the three books. The workflow builds on six
+archives, `tools/release-book.sh` the three books, in English and in
+every other language the tree has a set in (`book/dazzle-book.de.xml`: the
+files say the language before their ending, and a release has all three
+books of a language or is not laid out). The workflow builds on six
 runners, the two for Linux in a container of the oldest system promised
 (AlmaLinux 9: the programs ask for no newer C library than its 2.34). The
 archive for the Intel Mac is built with the profiles the leg for Apple
@@ -1551,7 +1555,7 @@ suite whose tool is missing is skipped by name.
 
 `book/` is The dazzle Book, a first draft, written in DocBook 5.2: one
 document, `dazzle-book.xml`, a set of three books, and a file for each
-chapter.
+chapter -- and beside it the same set in German, `dazzle-book.de.xml`.
 
 **Installation** gets dazzle onto a machine and keeps it working there:
 what there is to install and what a release holds; the two installation
@@ -1640,10 +1644,12 @@ as a file, a function or a variable of this repository is held against the
 tree by `book/tools/names.py`. `python3 book/tools/build.py --check` writes
 nothing and says a chapter that is not what its template gives, and then
 runs the checks beside it: the indexes, a line for every name of the
-language, the names, and `book/tools/languages.py`, which holds a set in
-another language (`dazzle-book.de.xml`, with its chapters under
-`chapters/de/`; none is written yet) to the English one chapter by chapter
-and ID by ID.
+language, the names, and `book/tools/languages.py`, which holds the German
+set (`dazzle-book.de.xml`, with its chapters under `chapters/de/` and their
+templates under `src/de/`) to the English one chapter by chapter and ID by
+ID: the same books, the same chapters, the same listings, run once. What it
+cannot hold is the prose, so a change to an English chapter is made in the
+German chapter of the same name too.
 
 The books are set by the engine, from the repository alone, by one script:
 
@@ -1656,9 +1662,13 @@ A page of HTML is named after the `xml:id` of its element, so a chapter
 keeps its address when it moves, and the search of every page is over all
 three books; `SET_PDFS=<where>` makes the first page and the page of each
 book lead to the PDFs, `SET_PDF_PREFIX` says what their names begin with
-where they are not `dazzle-`, `SET_FONTS=<pattern>` fails a run whose PDFs
-are not set in the fonts asked for, and a third argument names another
-language (`de`: into `<directory>/de/`). The script writes nothing into the
+where they are not `dazzle-`, `SET_PDF_SUFFIX` what stands before their
+ending (`.de` for the German files of a release), `SET_FONTS=<pattern>`
+fails a run whose PDFs are not set in the fonts asked for, and a third
+argument names another language (`de`: into `<directory>/de/`, under the
+same names). At its head a page leads to the same page in the other
+language, where that language has it (`SET_ALTERNATES=no`: no page does).
+The script writes nothing into the
 tree: it sets a copy. By hand, one book of the set is
 
 ```sh

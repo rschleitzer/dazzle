@@ -42,8 +42,18 @@ numbers for each book at the end. `index.py <book> ...` (install, user,
 developer) measures those books alone.
 
 A set in another language has a table of its own, src/<language>/index.txt,
-and build.py lays the terms of a chapter <language>/<name> from that one:
-an index is made anew in each language, not translated.
+and build.py lays the terms of a chapter <language>/<name> from that one.
+Its form is the same, with the IDs, the names and the flags of the English
+one; the terms are the language's, the words of [firstterm] and
+[paragraph] are those its chapters say, and what a name is may stand in
+either language ("element (form)"). What is said behind a name of the
+language comes from src/<language>/words.txt (reference.py). Such a set is
+measured as the English one is, and held against it: a chapter has its
+index terms in the same places, section by section and block by block; the
+words that only refer to another are the language's own and are counted,
+not held. Run by itself this file does that for every language that has a
+set beside the English one; `index.py <language> [<book> ...]` for that
+language alone, whether it has its set yet or not.
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +68,7 @@ def use(language):
     """The table of a language ('' or 'en': the English one) from here on."""
     global LANGUAGE, _loaded, _kinds
     language = '' if language == 'en' else language
+    reference.use(language)
     if language != LANGUAGE:
         LANGUAGE, _loaded, _kinds = language, None, None
 
@@ -105,7 +116,7 @@ def shown(text):
     """A part of a term as XML: text, and the few elements a name is set in."""
     out, at = [], 0
     for m in re.finditer(r'<(/?)(\w+)>', text):
-        if m.group(2) not in MARKUP: raise SystemExit(f'src/index.txt: {text}: no markup for a term: {m.group(2)}')
+        if m.group(2) not in MARKUP: raise SystemExit(f'{table()}: {text}: no markup for a term: {m.group(2)}')
         out.append(esc(text[at:m.start()])); out.append(m.group(0)); at = m.end()
     out.append(esc(text[at:]))
     return ''.join(out)
@@ -134,6 +145,14 @@ def written(what, preferred=False, more=''):
 # A name that is one plain word says what it is ("list (procedure)"), and
 # so does a name that is two things; False: only the latter.
 QUALIFY_WORDS = True
+
+# What a name of the engine is; in another language src/<language>/words.txt
+# says each.
+KINDS = ('form', 'procedure', 'flow object class', 'characteristic')
+
+def kind_shown(kind):
+    """A kind as the index says it (what [name] says is the language's)."""
+    return reference.word(kind) if kind in KINDS else kind
 
 _kinds = None
 def kinds():
@@ -171,7 +190,7 @@ def named(name, kind=None, preferred=False):
     if load()[0].get(name): said = True          # src/index.txt says what it is
     elif what == ['variable']: said = False
     else: said = len(what) > 1 or (QUALIFY_WORDS and re.fullmatch(r'[a-z]+', name) is not None)
-    return term(f'<literal>{esc(name)}</literal>' + (f' ({kind})' if said else ''), preferred=preferred)
+    return term(f'<literal>{esc(name)}</literal>' + (f' ({kind_shown(kind)})' if said else ''), preferred=preferred)
 
 def optioned(name, preferred=False):
     """The term of an option."""
@@ -179,13 +198,15 @@ def optioned(name, preferred=False):
 
 def key_of(text):
     """A line of [place]: 'name' or 'name (kind)' -> (name, kind or None)."""
-    m = re.fullmatch(r'(\S+) \(([a-z ]+)\)', text)
-    return (m.group(1), m.group(2)) if m else (text, None)
+    m = re.fullmatch(r'(\S+) \(([^\W\d_][\w -]*)\)', text)
+    if not m: return text, None
+    # (in another language it may be said in that one)
+    return m.group(1), next((k for k in KINDS if LANGUAGE and kind_shown(k) == m.group(2)), m.group(2))
 
 def flagged(word):
     """'id', 'id!', 'id+', 'id!+' -> (id, read first, a range)"""
     m = re.fullmatch(r'([\w.-]+?)([!+]*)', word)
-    if not m: raise SystemExit(f'src/index.txt: no section: {word}')
+    if not m: raise SystemExit(f'{table()}: no section: {word}')
     return m.group(1), '!' in m.group(2), '+' in m.group(2)
 
 _loaded = None
@@ -198,12 +219,16 @@ def load():
     global _loaded
     if _loaded: return _loaded
     names, first, sections, places, paragraphs, sees, kind = {}, {}, {}, {}, {}, [], None
+    if not os.path.exists(os.path.join(S, table())):
+        raise SystemExit(f'{table()} is not there: the table the index terms of "{LANGUAGE}" are laid from')
+    least = {'name': 1, 'firstterm': 2, 'section': 2, 'place': 2, 'paragraph': 3, 'see': 2}
     for line in open(os.path.join(S, table()), encoding='utf-8'):
         line = line.rstrip('\n')
         if not line or line == '#' or line.startswith('# '): continue
         m = re.fullmatch(r'\[(\w+)\]', line)
         if m: kind = m.group(1); continue
         fields = line.split('\t')
+        if len(fields) < least.get(kind, 0): raise SystemExit(f'{table()}: [{kind}] a line with too few tabs: {line}')
         if kind == 'name':
             names[fields[0]] = fields[1] if len(fields) > 1 else None
         elif kind == 'firstterm':
@@ -308,6 +333,7 @@ def indexed(chapter, t, sees_here=None):
     open_now, head_of, last_close, counted = [], {}, {}, {}
     wanted = {}           # (section, name, kind) -> read first; taken out when placed
     words = {}            # section -> [[term, read first, words, placed]]
+    unsaid = []           # the lines of [paragraph] that find nothing
     def range_id(sid):
         counted[sid] = counted.get(sid, 0) + 1
         return f'ix.{sid}.{counted[sid]}'
@@ -330,7 +356,7 @@ def indexed(chapter, t, sees_here=None):
                 behind.setdefault(head_of[sid], []).append(made)
                 del wanted[s, name, kind]
             for what, read_first, text, placed in words.get(sid, []):
-                if not placed: raise SystemExit(f'src/index.txt: {sid} has no paragraph that says: {text}')
+                if not placed: unsaid.append(f'{table()}: [paragraph] {what}: {sid} has no paragraph that says: {text}')
             ranges = [(what, read_first) for what, read_first, ranged in sections.get(sid, []) if ranged]
             if ranges and sid not in last_close: raise SystemExit(f'{chapter}: {sid} has no paragraph to end a range in')
             for what, read_first in ranges:
@@ -362,6 +388,7 @@ def indexed(chapter, t, sees_here=None):
                         read_first = wanted.pop((sid, wname, kind))
                         made = optioned(name, read_first) if m.group('option') else named(name, kind, read_first)
                         before.setdefault(n, []).append(made)
+    if unsaid: raise SystemExit('\n'.join(unsaid))
     # The sections' own terms, at the head of each.
     for sid, n in head_of.items():
         for what, read_first, ranged in sections.get(sid, []):
@@ -390,7 +417,7 @@ def indexed(chapter, t, sees_here=None):
                 if not name or any(h[0] == name for h in here): continue
                 elsewhere = any(p[0] == name and p[2] for ps in places.values() for p in ps)
                 what = kinds().get(name, [None])
-                if len(what) > 1: raise SystemExit(f'{chapter}: a title names {name}; src/index.txt must say which is meant')
+                if len(what) > 1: raise SystemExit(f'{chapter}: a title names {name}; {table()} must say which is meant')
                 titled.append(optioned(name, not elsewhere) if x.group(1) == 'option' else named(name, None, not elsewhere))
         elif m.group('para') and m.group('block') != 'term':
             if sees_here:
@@ -416,16 +443,18 @@ def indexed(chapter, t, sees_here=None):
 
 TERM = re.compile(r'<indexterm\b([^>]*?)(?:/>|>(.*?)</indexterm>)', re.S)
 
-def check(asked=()):
+def check(asked=(), language=''):
     import glob, collections
-    use('')
+    use(language)
+    # (what is said of another language has it before it)
+    say = f'index: {LANGUAGE}: ' if LANGUAGE else 'index: '
     names, first, sections, places, paragraphs, sees = load()
     bad = []
     ids, terms, where = set(), set(), {}
-    for f in glob.glob(os.path.join(S, 'src', '*.xml')):
+    for f in glob.glob(os.path.join(S, 'src', LANGUAGE, '*.xml')):
         text = open(f, encoding='utf-8').read()
         chapter = os.path.basename(f)[:-4]
-        if book_of(chapter) is None: bad.append(f'src/{chapter}.xml is the template of no chapter of the set')
+        if book_of(chapter) is None: bad.append(f'{os.path.relpath(f, S)} is the template of no chapter of the set')
         for i in re.findall(r'xml:id="([^"]+)"', text): where[i] = chapter
         ids |= set(re.findall(r'xml:id="([^"]+)"', text))
         terms |= {' '.join(x.split()) for x in re.findall(r'<firstterm>([^<]+)</firstterm>', text)}
@@ -443,7 +472,7 @@ def check(asked=()):
         for name in sorted({p[0:2] for ps in here.values() for p in ps}):
             n = sum(1 for ps in here.values() for p in ps if p[0:2] == name and p[2])
             if n > 1: bad.append(f'{book}: [place] {name[0]} is read first at {n} places')
-    for b in bad: print('index:', b)
+    for b in bad: print(say + b)
     failed = len(bad)
 
     # the chapters as they lie, book by book: what a line of an index is made of
@@ -456,7 +485,7 @@ def check(asked=()):
         markup = collections.defaultdict(set)
         opened, closed, there = set(), set(), 0
         for chapter in chapters:
-            f = os.path.join(S, 'chapters', chapter + '.xml')
+            f = os.path.join(S, 'chapters', LANGUAGE, chapter + '.xml')
             if not os.path.exists(f): continue
             there += 1
             for m in TERM.finditer(re.sub(r'<!--.*?-->', '', open(f, encoding='utf-8').read(), flags=re.S)):
@@ -497,18 +526,87 @@ def check(asked=()):
         if there == len(chapters):
             for a, b, for_books in sees:
                 if book in for_books and text_of(b) not in known: bad.append(f'[see] {a}: nothing is filed under {text_of(b)}')
-        for b in bad: print(f'index: {book}: {b}')
+        for b in bad: print(f'{say}{book}: {b}')
         failed += len(bad)
         n_lines = sum(len(under) + (0 if any(s is None for s, l in under) else 1) for under in primaries.values())
-        said.append(f'{book}: {len(primaries)} primaries, {n_lines} lines' + ('' if there == len(chapters) else f' ({len(chapters) - there} of its {len(chapters)} chapters are not there)'))
+        said.append((f'{LANGUAGE}: ' if LANGUAGE else '') + f'{book}: {len(primaries)} primaries, {n_lines} lines' + ('' if there == len(chapters) else f' ({len(chapters) - there} of its {len(chapters)} chapters are not there)'))
     for line in said: print(line)
-    print('the table:', sum(len(v) for v in sections.values()), 'sections,', sum(len(v) for v in places.values()), 'places of names,',
+    print(f'{LANGUAGE}: the table:' if LANGUAGE else 'the table:', sum(len(v) for v in sections.values()), 'sections,', sum(len(v) for v in places.values()), 'places of names,',
           sum(len(v) for v in paragraphs.values()), 'paragraphs,', len(first), 'first terms,', len(sees), 'references')
+    if LANGUAGE: failed += beside(asked)
     return 1 if failed else 0
+
+# ---- another language beside the English one -------------------------------
+
+BLOCK = re.compile(
+    r'<(?P<section>section|chapter|appendix)\b(?P<attributes>[^>]*)>|(?P<end></(?:section|chapter|appendix)>)'
+    r'|<(?P<block>para|entry|term|title)\b[^>]*(?<!/)>'
+    r'|<indexterm\b(?P<how>[^>]*?)(?:/>|>(?P<body>.*?)</indexterm>)', re.S)
+
+def terms_of(path):
+    """The index terms of a chapter where they stand: section -> [the terms
+    of each of its own blocks], and how many only refer to another."""
+    text = re.sub(r'<!--.*?-->', '', open(path, encoding='utf-8').read(), flags=re.S)
+    out, stack, refer = {}, [], 0
+    for m in BLOCK.finditer(text):
+        if m.group('section'):
+            sid = re.search(r'xml:id="([^"]+)"', m.group('attributes'))
+            stack.append(sid.group(1) if sid else (stack[-1] if stack else '?'))
+            out.setdefault(stack[-1], [[]])
+        elif m.group('end'): stack.pop()
+        elif not stack: continue
+        elif m.group('block'): out[stack[-1]].append([])
+        elif 'endofrange' in m.group('how'): continue
+        elif re.search(r'<see(also)?\b', m.group('body') or ''): refer += 1
+        else:
+            said = re.findall(r'<(primary|secondary|tertiary)\b[^>]*>(.*?)</\1>', m.group('body') or '', re.S)
+            out[stack[-1]][-1].append(', '.join(' '.join(re.sub(r'<[^>]+>', '', p).split()) for _, p in said))
+    return out, refer
+
+def beside(asked=()):
+    """The chapters of the language in use against the English ones: how
+    many differences there are in where their index terms stand."""
+    language = LANGUAGE
+    bad, there, held, refer = [], 0, 0, [0, 0]
+    for book, chapters in books():
+        if asked and book not in asked: continue
+        for chapter in chapters:
+            ours, theirs = (os.path.join(S, 'chapters', l, chapter + '.xml') for l in ('', language))
+            if not os.path.exists(ours) or not os.path.exists(theirs): continue
+            there += 1
+            (a, x), (b, y) = terms_of(ours), terms_of(theirs)
+            refer[0] += x; refer[1] += y
+            for sid in a:
+                if sid not in b: continue        # (languages.py says it)
+                n, m = (sum(len(block) for block in part[sid]) for part in (a, b))
+                held += n
+                if n != m:
+                    bad.append(f'{chapter}: {sid} has {m} index terms, and {n} in English')
+                if len(a[sid]) != len(b[sid]):
+                    bad.append(f'{chapter}: {sid} has {len(b[sid]) - 1} paragraphs, titles and cells, and {len(a[sid]) - 1} in English')
+                    continue
+                for at, (o, t) in enumerate(zip(a[sid], b[sid])):
+                    if len(o) != len(t):
+                        bad.append(f'{chapter}: {sid}, block {at}: ' + (' / '.join(t) or 'no term') + ' -- in English: ' + (' / '.join(o) or 'no term'))
+    for x in bad: print(f'index: {language}: {x}')
+    print(f'{language}: {there} chapters beside the English ones, {held} index terms, '
+          + (f'{len(bad)} differences' if bad else 'each in its place')
+          + f'; {refer[1]} words that only refer to another, {refer[0]} in English')
+    return len(bad)
 
 if __name__ == '__main__':
     given = sys.argv[1:]
-    if any(a not in [name for name, chapters in books()] for a in given):
+    known = [name for name, chapters in books()]
+    languages = ['en'] + reference.languages()
+    if given and given[0] not in known and re.fullmatch('[a-z]{2,3}', given[0]):
+        languages = [given.pop(0)]
+    if any(a not in known for a in given):
         sys.stderr.write(__doc__)
         sys.exit(2)
-    sys.exit(check(given))
+    # (reference.py asks this module by its name, and this run is __main__)
+    import index
+    status = 0
+    for language in languages:
+        try: status |= index.check(given, language)
+        except SystemExit as e: print(e); status = 1
+    sys.exit(status)

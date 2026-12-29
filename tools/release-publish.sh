@@ -8,7 +8,8 @@
 #   <dist>      what was made, each file with its checksum beside it: the
 #               archives of tools/release.sh, the packages of
 #               tools/release-vsix.sh, and of a whole run the web package
-#               and the three books of The dazzle Book (tools/release-book.sh)
+#               and the three books of The dazzle Book, in English and in
+#               every other language they were set in (tools/release-book.sh)
 #   <proofs>    a file proved-<system> for each archive that was installed
 #               and used on a machine that built nothing
 #               (tests/release/proof.mjs): the line of that archive's
@@ -27,7 +28,9 @@
 #     the script before anything is written, unless --without names it.
 #   - A whole run lays out the web package, the three books and the
 #     extension's package without a program as well; without those,
-#     nothing.
+#     nothing. The books in another language -- dazzle-<release>-user.de.pdf
+#     -- are laid out where the run made them, and then all three of that
+#     language or nothing.
 #   - A release is made as a prerelease and stays one while files are hung
 #     on it. A release that is out is only added to: a file that hangs on
 #     it is never replaced, whatever this run made of that name. So a
@@ -86,7 +89,13 @@ take() { # a file of this run, held against the checksum beside it
   cp "$DIST/$1" "$DIST/$1.sha256" "$UP/"
 }
 archive_of() { case "$1" in windows-*) echo "dazzle-$TAG-$1.zip" ;; *) echo "dazzle-$TAG-$1.tar.gz" ;; esac; }
-books() { for book in $BOOKS; do printf '%s\n' "dazzle-$TAG-$book.pdf"; done; }
+books() { for book in $BOOKS; do printf '%s\n' "dazzle-$TAG-$book${1:+.$1}.pdf"; done; }    # in English, or in the language $1
+# names on standard input: the other languages there is a book in. The books
+# are named above, the languages are found, so none is in a list
+languages() {
+  local names; names="$(cat)"
+  for book in $BOOKS; do printf '%s\n' "$names" | sed -n "s/^dazzle-$TAG-$book\.\([a-z][a-z]*\)\.pdf\$/\1/p"; done | sort -u
+}
 # what Visual Studio Code calls the system (tools/release-vsix.sh)
 target_of() {
   case "$1" in
@@ -123,6 +132,12 @@ done
 if [ -z "$ONLY" ]; then
   for one in "dazzle-$TAG-web.tar.gz" $(books) "$(ls "$DIST" | package_in "" || true)"; do
     take "$one" || fail "${one:-the package of the extension without a program} is not here"
+  done
+  for language in $(ls "$DIST" | languages); do
+    for one in $(books "$language"); do
+      take "$one" || fail "$one is not here, and other books in \"$language\" are"
+    done
+    echo "  the books in \"$language\""
   done
   ls "$UP" | grep -E "^dazzle-$TAG-(darwin|linux|windows)-" > /dev/null || fail "no system was built and proved: nothing is laid out"
 fi
@@ -191,6 +206,12 @@ has="${has%,}"; has="${has# }"; lacks="${lacks%,}"
 for one in "dazzle-$TAG-web.tar.gz" $(books); do
   grep -x -F "$one" "$W/names" > /dev/null || fail "the release has no $one"
 done
+others="$(languages < "$W/names")"
+for language in $others; do
+  for one in $(books "$language"); do
+    grep -x -F "$one" "$W/names" > /dev/null || fail "the release has no $one, and other books in \"$language\""
+  done
+done
 [ -n "$(package_in "" < "$W/names" || true)" ] || fail "the release has no package of the extension without a program"
 cat "$W/SHA256SUMS"
 ( cd "$W" && gh release upload "$TAG" SHA256SUMS --repo "$REPO" --clobber )
@@ -222,6 +243,10 @@ cat "$W/SHA256SUMS"
   echo "- \`dazzle-$TAG-web.tar.gz\`: the programs as WebAssembly, with the modules that keep them in a web page; its README says how a page takes them in."
   echo "- \`dsssl-<version>-<target>.vsix\`: the extension for Visual Studio Code with the programs of one system in it (\`code --install-extension <file>\`); \`dsssl-<version>.vsix\` has none and starts those on the PATH."
   echo "- \`dazzle-$TAG-install.pdf\`, \`dazzle-$TAG-user.pdf\`, \`dazzle-$TAG-developer.pdf\`: The dazzle Book, its three books -- Installation, the User's Guide, the Developer's Guide --, each set by this engine on Linux, in the Liberation fonts."
+  for language in $others; do
+    case "$language" in de) in="in German" ;; *) in="in the language \`$language\`" ;; esac
+    echo "- $(books "$language" | sed 's/.*/`&`/' | tr '\n' ',' | sed 's/,$//; s/,/, /g'): the same three books $in."
+  done
   echo "- \`SHA256SUMS\`: the checksums of all of them."
 } > "$W/notes.md"
 gh release edit "$TAG" --repo "$REPO" --notes-file "$W/notes.md"

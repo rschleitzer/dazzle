@@ -4,7 +4,12 @@ src/<name>.xml -> chapters/<name>.xml, with every @@directive@@ replaced by
 what the example files and the recorded outputs hold. The chapters are
 those of the three books of the set, dazzle-book.xml; a chapter of the set
 in another language is <language>/<name>, src/de/first-run.xml ->
-chapters/de/first-run.xml, and takes from the same examples.
+chapters/de/first-run.xml, and takes from the same examples. What is
+English in a chapter and is written by a script -- the index terms, the
+tables of the reference -- comes for such a chapter from files that lie
+with its templates, src/<language>/index.txt, lines.txt and words.txt
+(index.py, reference.py); a chapter that needs a text they have not is not
+made, and the script says which.
 
   @@file <dir>/<file>@@            a file of the examples, whole
   @@body <dir>/<file>@@            a stylesheet without its first line
@@ -33,8 +38,9 @@ beside this script, which need no engine either: index.py (the index of
 each book against what an index is to be), reference.py (every name of the
 language has its line), names.py (what the Developer's Guide marks up as a
 name of the sources is one) and languages.py (a set in another language is
-the English one chapter by chapter); what they say is shown, and a failure
-of theirs is one of this."""
+the English one chapter by chapter). The first two are asked of every
+language that has a set. What they say is shown, and a failure of theirs
+is one of this."""
 import re, sys, os, glob, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -164,11 +170,10 @@ def directive(m):
         return esc(text[i:m.start()].strip('\n'))
     if kind == 'ref':
         # a table or a number of the appendices of reference: XML as it stands
-        import reference
         return reference.ref(arg)
     raise SystemExit('unknown directive ' + kind)
 
-import index
+import index, reference
 
 # A listing of a whole file that a message shown in the same chapter names a
 # line of has its lines numbered, where it is long enough for that to help
@@ -206,7 +211,8 @@ given = [a for a in args if a != '--check']
 names = given or ([os.path.basename(p)[:-4] for p in sorted(glob.glob(S + '/src/*.xml'))]
                   + [os.path.relpath(p, S + '/src')[:-4].replace(os.sep, '/') for p in sorted(glob.glob(S + '/src/*/*.xml'))])
 other = 0
-for name in names:
+def made(name):
+    """The chapter a template gives."""
     language, _, chapter = name.rpartition('/')
     index.use(language)
     # the chapter of each book the terms that only refer to another are
@@ -221,6 +227,19 @@ for name in names:
     t = numbered(t)
     t = re.sub(r'@@(\w+) ([^@]+)@@', directive, t)
     t = index.indexed(chapter, t, sees_here=sees.get(chapter))
+    lacks = reference.lacking()
+    if lacks: raise SystemExit('\n'.join(lacks))
+    return t
+
+for name in names:
+    try:
+        t = made(name)
+    except SystemExit as e:
+        # (one chapter that cannot be made does not hide the next)
+        print(name, 'IS NOT MADE:')
+        print('  ' + str(e).replace('\n', '\n  '))
+        other += 1
+        continue
     if check:
         try:
             with open(f'{OUT}/{name}.xml', encoding='utf-8') as f:
@@ -240,5 +259,5 @@ if check and not given:
         held = subprocess.run([sys.executable, '-I', os.path.join(S, 'tools', script)], capture_output=True, text=True)
         print((held.stdout + held.stderr).rstrip('\n'))
         other += held.returncode != 0
-if check and other:
+if other:
     raise SystemExit(1)

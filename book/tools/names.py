@@ -2,7 +2,8 @@
 """names.py [file ...] -- the Developer's Guide held against the sources it
 is about: what a chapter marks up as a name of the repository must be one.
 
-Without a file: every chapters/dev-*.xml of the book this script lies in.
+Without a file: every chapters/dev-*.xml of the book this script lies in,
+and in every other language chapters/<language>/dev-*.xml.
 A chapter of that book names things of the code by elements, and each is
 held to what it says:
 
@@ -127,7 +128,8 @@ def main():
     if any(a.startswith('-') for a in given):
         sys.stderr.write(__doc__)
         return 2
-    files = given or sorted(glob.glob(os.path.join(BOOK, 'chapters', 'dev-*.xml')))
+    files = given or (sorted(glob.glob(os.path.join(BOOK, 'chapters', 'dev-*.xml')))
+                      + sorted(glob.glob(os.path.join(BOOK, 'chapters', '*', 'dev-*.xml'))))
     text, words = sources()
     known = languages()
     failed = []

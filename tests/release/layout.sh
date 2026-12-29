@@ -11,7 +11,8 @@
 # not built, with and without leave to go without it; such a system handed
 # in later, by a run of its own and by the failed jobs run again; an
 # archive that no proof installed; a release whose laying out was broken
-# off. It needs bash and sha256sum or shasum, and builds nothing.
+# off; the books in another language, whole, lacking one, and none. It
+# needs bash and sha256sum or shasum, and builds nothing.
 set -u
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"
@@ -66,7 +67,7 @@ run_of() { # a run named $1, built at the time $2: the systems $3, proved those 
   file "$d/dist" "dsssl-0.3.0.vsix" "the extension without a program, packed $2"
   if [ "${5:-whole}" = whole ]; then
     file "$d/dist" "dazzle-$TAG-web.tar.gz" "the web package, built $2"
-    for s in install user developer; do file "$d/dist" "dazzle-$TAG-$s.pdf" "the book $s, set $2"; done
+    for s in install user developer; do file "$d/dist" "dazzle-$TAG-$s.pdf" "the book $s, set $2"; file "$d/dist" "dazzle-$TAG-$s.de.pdf" "the book $s in German, set $2"; done
   fi
 }
 publish() { # a run's name, then the options
@@ -97,7 +98,7 @@ fresh() { rm -rf "$S/gh"; mkdir -p "$S/gh"; }
 fresh
 run_of green monday "$SYSTEMS" "$SYSTEMS"
 check "all green: laid out" publish green
-check "all green: thirty-four files and SHA256SUMS" count 35
+check "all green: forty files and SHA256SUMS" count 41
 check "all green: SHA256SUMS" sums_right
 check "all green: out" is prerelease false
 check "all green: the newest" newest 1
@@ -105,6 +106,8 @@ check "all green: the notes lack nothing" says_not 'Not in this release'
 check "all green: the notes name the systems" says '`darwin-arm64`, `darwin-x86_64`, `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-arm64`'
 check "all green: the three books hang" eval 'hangs "dazzle-$TAG-install.pdf" && hangs "dazzle-$TAG-user.pdf" && hangs "dazzle-$TAG-developer.pdf"'
 check "all green: the notes name the three books" eval 'says "dazzle-$TAG-install.pdf" && says "dazzle-$TAG-user.pdf" && says "dazzle-$TAG-developer.pdf"'
+check "all green: the three books in German hang" eval 'hangs "dazzle-$TAG-install.de.pdf" && hangs "dazzle-$TAG-user.de.pdf" && hangs "dazzle-$TAG-developer.de.pdf"'
+check "all green: the notes name the three books in German" says "^- \`dazzle-$TAG-install\.de\.pdf\`, \`dazzle-$TAG-user\.de\.pdf\`, \`dazzle-$TAG-developer\.de\.pdf\`: the same three books in German\.\$"
 # ... and the same run's publishing once more changes nothing
 cp "$A/SHA256SUMS" "$S/run/sums.before"
 check "all green, again: goes" publish green
@@ -125,7 +128,7 @@ check "no Mac, without one: no release was made" test ! -d "$S/gh/$TAG"
 
 # ---- 3. ... and with leave to go without both
 check "without the Macs: laid out" publish nomac --without "darwin-arm64 darwin-x86_64"
-check "without the Macs: twenty-six files and SHA256SUMS" count 27
+check "without the Macs: thirty-two files and SHA256SUMS" count 33
 check "without the Macs: SHA256SUMS" sums_right
 check "without the Macs: out and the newest" eval 'is prerelease false && newest 1'
 check "without the Macs: the notes say what it has not" says 'Not in this release yet:\*\* `darwin-arm64`, `darwin-x86_64`\.'
@@ -137,7 +140,7 @@ check "without the Macs: no archive of one" hangs_not "$(archive_of darwin-arm64
 run_of macs tuesday "darwin-arm64 darwin-x86_64" "darwin-arm64 darwin-x86_64" only
 cp "$A/dsssl-0.3.0.vsix" "$S/run/bare.before"
 check "handed in: goes" publish macs --only "darwin-arm64 darwin-x86_64"
-check "handed in: thirty-four files and SHA256SUMS" count 35
+check "handed in: forty files and SHA256SUMS" count 41
 check "handed in: SHA256SUMS" sums_right
 check "handed in: the archive and the package of each" eval 'hangs "$(archive_of darwin-arm64)" && hangs dsssl-0.3.0-darwin-arm64.vsix && hangs "$(archive_of darwin-x86_64)" && hangs dsssl-0.3.0-darwin-x64.vsix'
 check "handed in: the package without a program is the release's" alike "$A/dsssl-0.3.0.vsix" "$S/run/bare.before"
@@ -158,7 +161,7 @@ check "run again: the release without the Macs" publish nomac --without "darwin-
 run_of again monday "$SYSTEMS" "$SYSTEMS"
 for s in $SYSTEMS; do file "$S/run/again/dist" "dsssl-0.3.0-$(target_of "$s").vsix" "the extension for $s, packed anew"; done
 check "run again: goes" publish again --without "darwin-arm64 darwin-x86_64"
-check "run again: thirty-four files and SHA256SUMS" count 35
+check "run again: forty files and SHA256SUMS" count 41
 check "run again: SHA256SUMS" sums_right
 check "run again: a package that hung is the one that hung" same nomac dsssl-0.3.0-linux-x64.vsix
 check "run again: the Macs' packages are this run's" same again dsssl-0.3.0-darwin-x64.vsix
@@ -173,7 +176,7 @@ check "not proved: nothing is laid out" eval '! publish unproved'
 check "not proved: it says which" said 'darwin-x86_64 was not built and proved'
 check "not proved, with leave: laid out" publish unproved --without darwin-x86_64
 check "not proved, with leave: neither its archive nor its package" eval 'hangs_not "$(archive_of darwin-x86_64)" && hangs_not dsssl-0.3.0-darwin-x64.vsix'
-check "not proved, with leave: thirty files and SHA256SUMS" count 31
+check "not proved, with leave: thirty-six files and SHA256SUMS" count 37
 check "not proved, with leave: SHA256SUMS" sums_right
 # a proof of another archive than the one that lies here is none
 fresh
@@ -197,7 +200,29 @@ run_of bookless monday "$SYSTEMS" "$SYSTEMS"
 rm "$S/run/bookless/dist/dazzle-$TAG-developer.pdf"
 check "one book of the three missing: nothing is laid out" eval '! publish bookless && said "dazzle-$TAG-developer.pdf is not here" && [ ! -d "$S/gh/$TAG" ]'
 
-# ---- 7. a release whose laying out was broken off is laid out anew
+# ---- 7. the books in another language: whole, or nothing is laid out; a run
+# that made none lays the English ones out; a language is found by the names
+fresh
+run_of halved monday "$SYSTEMS" "$SYSTEMS"
+rm "$S/run/halved/dist/dazzle-$TAG-user.de.pdf"
+check "one book in German missing: nothing is laid out" eval '! publish halved && said "dazzle-$TAG-user.de.pdf is not here" && [ ! -d "$S/gh/$TAG" ]'
+run_of blurred monday "$SYSTEMS" "$SYSTEMS"
+echo "cut short" > "$S/run/blurred/dist/dazzle-$TAG-install.de.pdf"
+check "a damaged book in German: nothing is laid out" eval '! publish blurred && said "dazzle-$TAG-install.de.pdf is not the file its checksum was made of" && [ ! -d "$S/gh/$TAG" ]'
+run_of english monday "$SYSTEMS" "$SYSTEMS"
+rm "$S/run/english/dist/"*.de.pdf "$S/run/english/dist/"*.de.pdf.sha256
+check "no books in German: laid out" publish english
+check "no books in German: thirty-four files and SHA256SUMS" count 35
+check "no books in German: the notes do not name them" says_not 'the same three books'
+fresh
+run_of third monday "$SYSTEMS" "$SYSTEMS"
+for s in install user developer; do file "$S/run/third/dist" "dazzle-$TAG-$s.fr.pdf" "the book $s in French"; done
+check "a third language: laid out" publish third
+check "a third language: forty-six files and SHA256SUMS" count 47
+check "a third language: SHA256SUMS" sums_right
+check "a third language: the notes name both" eval 'says "the same three books in German" && says "the same three books in the language .fr."'
+
+# ---- 8. a release whose laying out was broken off is laid out anew
 fresh
 run_of broken monday "$SYSTEMS" "$SYSTEMS"
 mkdir -p "$A"; echo true > "$S/gh/$TAG/prerelease"
@@ -208,7 +233,7 @@ check "broken off: the archive that hung is this run's" same anew "$(archive_of 
 check "broken off: SHA256SUMS" sums_right
 check "broken off: out and the newest" eval 'is prerelease false && newest 1'
 
-# ---- 8. what cannot be
+# ---- 9. what cannot be
 fresh
 check "handed in to no release: refused" eval '! publish macs --only darwin-arm64 && said "there is no release $TAG to hand darwin-arm64 in to"'
 check "a tag of another commit: refused" eval '! "$ROOT/tools/release-publish.sh" --tag 2026-01-31-7654321 --commit "$SHA" --repository "$REPO" "$S/run/green/dist" "$S/run/green/proofs" > "$S/run/publish.out" 2>&1 && said "is not of the commit 0123abc"'
