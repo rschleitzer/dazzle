@@ -17,10 +17,12 @@
 #   ~/.dazzle/LICENSE, VERSION, README.txt
 #
 # The programs are handed out for
-#   macOS 26 on Apple silicon, macOS 15 and newer on Intel,
+#   macOS 26 on Apple silicon,
 #   Linux with glibc 2.34 or newer (RHEL 9, Debian 12, Ubuntu 22.04 ...),
 #   on x86-64 and arm64.
-# On another system, build them: the README says how.
+# On another system, build them: the README says how. For a Mac with an Intel
+# processor the release 2026-12-29-8252935 was the last with programs; this
+# script says so there, and installs it where it is named (--version).
 #
 # Options -- behind `sh -s --` when the script is piped, or in the environment:
 #   --version <tag>     that release (2026-12-24-0123abc) and not the newest
@@ -59,6 +61,7 @@ fail() { printf 'dazzle-install: error: %s\n' "$*" >&2; exit 1; }
 
 REPOSITORY="https://github.com/rschleitzer/dazzle"
 PROGRAMS="dazzle onsgmls dssslls"
+LAST_INTEL="2026-12-29-8252935"     # the last release with programs for Macs with an Intel processor
 
 # fetch <url> <file>
 fetch() {
@@ -153,9 +156,8 @@ asked for, nothing is written outside your home directory.
 In the environment: DAZZLE_VERSION, DAZZLE_PREFIX, DAZZLE_INSTALL_BASE,
 DAZZLE_UNINSTALL=1.
 
-For macOS 26 on Apple silicon, macOS 15 and newer on Intel, and Linux with
-glibc 2.34 or newer on x86-64 and arm64. The programs are not signed; the
-README says what that means.
+For macOS 26 on Apple silicon, and Linux with glibc 2.34 or newer on x86-64
+and arm64. The programs are not signed; the README says what that means.
 USAGE
 }
 
@@ -217,6 +219,14 @@ main() {
     base="$(cd "$base" && pwd)"
   fi
   [ -n "$base" ] || base="$REPOSITORY/releases/download"
+
+  # No release after LAST_INTEL has programs for a Mac with an Intel
+  # processor. Whoever names a release, or a directory an archive lies in, is
+  # taken at their word.
+  if [ "$sys" = darwin-x86_64 ] && [ -z "$version" ] && [ "$local_base" = 0 ]; then
+    fail "there are no programs for Macs with an Intel processor any more. The last release that has them is $LAST_INTEL; this installs it:
+  curl -fsSL https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.sh | sh -s -- --version $LAST_INTEL"
+  fi
 
   # which release
   if [ -z "$version" ]; then
@@ -280,7 +290,8 @@ main() {
     *version*) ;;
     *) case "$sys" in
          linux-*) fail "the engine of $archive does not start on this machine. It needs glibc 2.34 or newer (this is: $(ldd --version 2>&1 | head -1)). The README says how to build it." ;;
-         *)       fail "the engine of $archive does not start on this machine. It is built for macOS 26 on Apple silicon and macOS 15 on Intel (this is: $(sw_vers -productVersion 2> /dev/null || uname -r)). The README says how to build it." ;;
+         darwin-x86_64) fail "the engine of $archive does not start on this machine. It is built for macOS 15 and newer on Intel (this is: $(sw_vers -productVersion 2> /dev/null || uname -r)). The README says how to build it." ;;
+         *)       fail "the engine of $archive does not start on this machine. It is built for macOS 26 on Apple silicon (this is: $(sw_vers -productVersion 2> /dev/null || uname -r)). The README says how to build it." ;;
        esac ;;
   esac
 

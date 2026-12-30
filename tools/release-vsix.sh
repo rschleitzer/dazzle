@@ -14,7 +14,6 @@
 #
 # What it makes, for the extension's version <v> of editors/vscode/package.json:
 #   dsssl-<v>-darwin-arm64.vsix   from dazzle-<day>-<commit>-darwin-arm64.tar.gz
-#   dsssl-<v>-darwin-x64.vsix     ...-darwin-x86_64.tar.gz
 #   dsssl-<v>-linux-x64.vsix      ...-linux-x86_64.tar.gz
 #   dsssl-<v>-linux-arm64.vsix    ...-linux-aarch64.tar.gz
 #   dsssl-<v>-win32-x64.vsix      ...-windows-x86_64.zip
@@ -71,7 +70,7 @@ pack() { # target ("" for none) -> $DIR/dsssl-<v>[-<target>].vsix
 }
 
 made=0
-for pair in darwin-arm64:darwin-arm64 darwin-x86_64:darwin-x64 linux-x86_64:linux-x64 linux-aarch64:linux-arm64 windows-x86_64:win32-x64 windows-arm64:win32-arm64; do
+for pair in darwin-arm64:darwin-arm64 linux-x86_64:linux-x64 linux-aarch64:linux-arm64 windows-x86_64:win32-x64 windows-arm64:win32-arm64; do
   system="${pair%%:*}"; target="${pair##*:}"
   archive="$(ls "$DIR" | grep -E "^dazzle-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]+-$system\.(tar\.gz|zip)\$" | sort | tail -1 || true)"
   if [ -z "$archive" ]; then echo "release-vsix: no archive for $system here: no package for $target"; continue; fi

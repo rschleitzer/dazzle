@@ -45,7 +45,7 @@
 #     what it was.
 set -eu
 
-SYSTEMS="darwin-arm64 darwin-x86_64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
+SYSTEMS="darwin-arm64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
 # the books of the set, by what the xml:id of each has behind "book-"
 # (tools/release-book.sh has the same list, and refuses a book of the set
 # that is not in it)
@@ -99,7 +99,7 @@ languages() {
 # what Visual Studio Code calls the system (tools/release-vsix.sh)
 target_of() {
   case "$1" in
-    darwin-arm64) echo darwin-arm64 ;; darwin-x86_64) echo darwin-x64 ;;
+    darwin-arm64) echo darwin-arm64 ;;
     linux-x86_64) echo linux-x64 ;;    linux-aarch64) echo linux-arm64 ;;
     windows-x86_64) echo win32-x64 ;;  windows-arm64) echo win32-arm64 ;;
   esac

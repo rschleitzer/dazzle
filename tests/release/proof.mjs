@@ -29,7 +29,10 @@
 //      drive in every uri, and the engine started through cmd.exe)
 //   7. the script's help, as a file and through a pipe; a second
 //      installation at another place, taken away again without the first
-//      one's programs or the catalog the engine laid out
+//      one's programs or the catalog the engine laid out; and, but on
+//      Windows, what the script says on a Mac with an Intel processor, for
+//      which there are programs in older releases alone, and in a shell
+//      that runs translated on Apple silicon
 //   8. the script once more, to take it all away: nothing is left
 //
 // On Windows the engine ends its lines with two characters and may name
@@ -37,7 +40,7 @@
 // held against the book's (and said in the last line).
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, readdirSync, rmSync, mkdtempSync } from 'node:fs';
 import { join, resolve, dirname, delimiter } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '../lsp/client.mjs';
@@ -116,7 +119,7 @@ try {
   cpSync(join(prefix, 'xml.dcl'), join(first, 'xml.dcl'));
   // The commands are the book's, and the book may come to write one that
   // needs a shell -- a pipe, a variable, a quoted blank, a second command.
-  // Here a command is started WITHOUT a shell, the same way on six systems:
+  // Here a command is started WITHOUT a shell, the same way on five systems:
   // one that is a program of the release and plain words is run, any other
   // is passed over by name, with what it would have written.
   const commands = inputs.filter(n => n.endsWith('.cmd')).sort();
@@ -225,6 +228,29 @@ try {
   run = installer(windows ? '-Uninstall' : '--uninstall', windows ? '-Prefix' : '--prefix', other);
   check('... and is taken away without the first one\'s catalog or programs', run.status === 0 && !existsSync(other) && existsSync(join(home, '.cache', 'dazzle')) && existsSync(join(bin, 'dazzle' + exe)), [run.status, run.stdout, run.stderr]);
   if (windows) check('... and the user\'s PATH still names the first', user_path().includes(bin), user_path());
+  // a Mac with an Intel processor, and a shell that runs translated on Apple
+  // silicon: a uname and a sysctl that answer as they do there. Nothing is
+  // fetched: a directory without an archive says which one was looked for
+  if (!windows) {
+    const empty = mkdtempSync(join(scratch, 'empty-'));
+    const nowhere = join(scratch, 'nowhere');
+    const on = (name, arm64, ...options) => {
+      const stand_in = join(scratch, name);
+      mkdirSync(stand_in, { recursive: true });
+      writeFileSync(join(stand_in, 'uname'), '#!/bin/sh\ncase "${1:-}" in -m) echo x86_64 ;; *) echo Darwin ;; esac\n', { mode: 0o755 });
+      writeFileSync(join(stand_in, 'sysctl'), `#!/bin/sh\necho ${arm64}\n`, { mode: 0o755 });
+      const r = spawnSync('sh', [join(root, 'install.sh'), '--prefix', nowhere, ...options], { env: environment(stand_in), encoding: 'utf8' });
+      return { status: r.status, said: (r.stdout || '') + (r.stderr || ''), made: existsSync(nowhere) };
+    };
+    let r = on('intel', 0);
+    check('on a Mac with an Intel processor the script names the last release for it, and makes nothing', r.status === 1 && /last release that has them is (\S+);[^]*install\.sh \| sh -s -- --version \1$/m.test(r.said) && !r.made, r);
+    r = on('intel', 0, '--version', '2026-01-31-0123abc', '--from', empty);
+    check('... and looks for the one that is named', r.status === 1 && r.said.includes('no dazzle-2026-01-31-0123abc-darwin-x86_64.tar.gz in ') && !r.made, r);
+    r = on('intel', 0, '--from', empty);
+    check('... or for one in the directory it is handed', r.status === 1 && r.said.includes('no archive for darwin-x86_64 lies in ') && !r.made, r);
+    r = on('translated', 1, '--from', empty);
+    check('a shell that runs translated on Apple silicon gets the programs for Apple silicon', r.status === 1 && r.said.includes('no archive for darwin-arm64 lies in ') && !r.made, r);
+  }
 } finally {
   // ---- 8. and away again ---------------------------------------------------------------------------
   run = installer(windows ? '-Uninstall' : '--uninstall');

@@ -24,7 +24,7 @@ S="$(cd "$S" && pwd)"
 rm -rf "$S/gh" "$S/run"
 mkdir -p "$S/gh" "$S/run"
 
-SYSTEMS="darwin-arm64 darwin-x86_64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
+SYSTEMS="darwin-arm64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
 TAG=2026-01-31-0123abc
 SHA=0123abc4567890123456789012345678901234ff
 REPO=someone/dazzle
@@ -47,7 +47,7 @@ export GH_RELEASES="$S/gh"
 archive_of() { case "$1" in windows-*) echo "dazzle-$TAG-$1.zip" ;; *) echo "dazzle-$TAG-$1.tar.gz" ;; esac; }
 target_of() {
   case "$1" in
-    darwin-arm64) echo darwin-arm64 ;; darwin-x86_64) echo darwin-x64 ;;
+    darwin-arm64) echo darwin-arm64 ;;
     linux-x86_64) echo linux-x64 ;;    linux-aarch64) echo linux-arm64 ;;
     windows-x86_64) echo win32-x64 ;;  windows-arm64) echo win32-arm64 ;;
   esac
@@ -98,12 +98,12 @@ fresh() { rm -rf "$S/gh"; mkdir -p "$S/gh"; }
 fresh
 run_of green monday "$SYSTEMS" "$SYSTEMS"
 check "all green: laid out" publish green
-check "all green: forty files and SHA256SUMS" count 41
+check "all green: thirty-six files and SHA256SUMS" count 37
 check "all green: SHA256SUMS" sums_right
 check "all green: out" is prerelease false
 check "all green: the newest" newest 1
 check "all green: the notes lack nothing" says_not 'Not in this release'
-check "all green: the notes name the systems" says '`darwin-arm64`, `darwin-x86_64`, `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-arm64`'
+check "all green: the notes name the systems" says '`darwin-arm64`, `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-arm64`'
 check "all green: the three books hang" eval 'hangs "dazzle-$TAG-install.pdf" && hangs "dazzle-$TAG-user.pdf" && hangs "dazzle-$TAG-developer.pdf"'
 check "all green: the notes name the three books" eval 'says "dazzle-$TAG-install.pdf" && says "dazzle-$TAG-user.pdf" && says "dazzle-$TAG-developer.pdf"'
 check "all green: the three books in German hang" eval 'hangs "dazzle-$TAG-install.de.pdf" && hangs "dazzle-$TAG-user.de.pdf" && hangs "dazzle-$TAG-developer.de.pdf"'
@@ -115,56 +115,56 @@ check "all green, again: only SHA256SUMS was replaced" eval '[ "$(sort -u "$S/gh
 check "all green, again: the same SHA256SUMS" alike "$A/SHA256SUMS" "$S/run/sums.before"
 check "all green, again: not made the newest twice" newest 1
 
-# ---- 2. no machine for Apple silicon: neither Mac is built
+# ---- 2. two systems no machine was to be had for: the Mac, and Windows on arm64
 fresh
-REST="linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
-run_of nomac monday "$REST" "$REST"
-check "no Mac: nothing is laid out" eval '! publish nomac'
-check "no Mac: it says which system and what to do" said 'darwin-arm64 was not built and proved: nothing is laid out (run the failed jobs again; or dispatch with without=darwin-arm64)'
-check "no Mac: no release was made" test ! -d "$S/gh/$TAG"
+REST="linux-x86_64 linux-aarch64 windows-x86_64"
+run_of lacking monday "$REST" "$REST"
+check "two not built: nothing is laid out" eval '! publish lacking'
+check "two not built: it says which system and what to do" said 'darwin-arm64 was not built and proved: nothing is laid out (run the failed jobs again; or dispatch with without=darwin-arm64)'
+check "two not built: no release was made" test ! -d "$S/gh/$TAG"
 # leave for one of the two is not leave for the other
-check "no Mac, without one: nothing is laid out" eval '! publish nomac --without darwin-arm64'
-check "no Mac, without one: no release was made" test ! -d "$S/gh/$TAG"
+check "two not built, leave for one: nothing is laid out" eval '! publish lacking --without darwin-arm64'
+check "two not built, leave for one: no release was made" test ! -d "$S/gh/$TAG"
 
-# ---- 3. ... and with leave to go without both
-check "without the Macs: laid out" publish nomac --without "darwin-arm64 darwin-x86_64"
-check "without the Macs: thirty-two files and SHA256SUMS" count 33
-check "without the Macs: SHA256SUMS" sums_right
-check "without the Macs: out and the newest" eval 'is prerelease false && newest 1'
-check "without the Macs: the notes say what it has not" says 'Not in this release yet:\*\* `darwin-arm64`, `darwin-x86_64`\.'
-check "without the Macs: a warning for each" eval '[ "$(grep -c "^::warning::darwin-" "$S/run/publish.out")" = 2 ]'
-check "without the Macs: no archive of one" hangs_not "$(archive_of darwin-arm64)"
+# ---- 3. ... and with leave to go without both of them
+check "without the two: laid out" publish lacking --without "darwin-arm64 windows-arm64"
+check "without the two: twenty-eight files and SHA256SUMS" count 29
+check "without the two: SHA256SUMS" sums_right
+check "without the two: out and the newest" eval 'is prerelease false && newest 1'
+check "without the two: the notes say what it has not" says 'Not in this release yet:\*\* `darwin-arm64`, `windows-arm64`\.'
+check "without the two: a warning for each" eval '[ "$(grep -c -E "^::warning::(darwin|windows)-arm64 " "$S/run/publish.out")" = 2 ]'
+check "without the two: no archive of either" eval 'hangs_not "$(archive_of darwin-arm64)" && hangs_not "$(archive_of windows-arm64)"'
 
-# ---- 4. the Macs handed in by a run of their own, a day later: its package
+# ---- 4. the two handed in by a run of their own, a day later: its package
 # without a program is another file than the release's, and is not taken
-run_of macs tuesday "darwin-arm64 darwin-x86_64" "darwin-arm64 darwin-x86_64" only
+run_of late tuesday "darwin-arm64 windows-arm64" "darwin-arm64 windows-arm64" only
 cp "$A/dsssl-0.3.0.vsix" "$S/run/bare.before"
-check "handed in: goes" publish macs --only "darwin-arm64 darwin-x86_64"
-check "handed in: forty files and SHA256SUMS" count 41
+check "handed in: goes" publish late --only "darwin-arm64 windows-arm64"
+check "handed in: thirty-six files and SHA256SUMS" count 37
 check "handed in: SHA256SUMS" sums_right
-check "handed in: the archive and the package of each" eval 'hangs "$(archive_of darwin-arm64)" && hangs dsssl-0.3.0-darwin-arm64.vsix && hangs "$(archive_of darwin-x86_64)" && hangs dsssl-0.3.0-darwin-x64.vsix'
+check "handed in: the archive and the package of each" eval 'hangs "$(archive_of darwin-arm64)" && hangs dsssl-0.3.0-darwin-arm64.vsix && hangs "$(archive_of windows-arm64)" && hangs dsssl-0.3.0-win32-arm64.vsix'
 check "handed in: the package without a program is the release's" alike "$A/dsssl-0.3.0.vsix" "$S/run/bare.before"
 check "handed in: the notes lack nothing" says_not 'Not in this release'
 check "handed in: not made the newest again" newest 1
 check "handed in: only SHA256SUMS was replaced" eval '[ "$(sort -u "$S/gh/$TAG/replaced")" = SHA256SUMS ]'
 # a system that hangs is not handed in twice
-run_of macs2 wednesday "darwin-arm64" "darwin-arm64" only
-check "handed in twice: goes" publish macs2 --only darwin-arm64
-check "handed in twice: the first one stays" same macs "$(archive_of darwin-arm64)"
+run_of late2 wednesday "darwin-arm64" "darwin-arm64" only
+check "handed in twice: goes" publish late2 --only darwin-arm64
+check "handed in twice: the first one stays" same late "$(archive_of darwin-arm64)"
 check "handed in twice: said" said "$(archive_of darwin-arm64) hangs on the release and is another file than this run made"
 check "handed in twice: SHA256SUMS" sums_right
 
-# ---- 5. the same, by the failed jobs of the first run run again: the four
+# ---- 5. the same, by the failed jobs of the first run run again: the three
 # archives are the files they were, the packages were packed anew
 fresh
-check "run again: the release without the Macs" publish nomac --without "darwin-arm64 darwin-x86_64"
+check "run again: the release without the two" publish lacking --without "darwin-arm64 windows-arm64"
 run_of again monday "$SYSTEMS" "$SYSTEMS"
 for s in $SYSTEMS; do file "$S/run/again/dist" "dsssl-0.3.0-$(target_of "$s").vsix" "the extension for $s, packed anew"; done
-check "run again: goes" publish again --without "darwin-arm64 darwin-x86_64"
-check "run again: forty files and SHA256SUMS" count 41
+check "run again: goes" publish again --without "darwin-arm64 windows-arm64"
+check "run again: thirty-six files and SHA256SUMS" count 37
 check "run again: SHA256SUMS" sums_right
-check "run again: a package that hung is the one that hung" same nomac dsssl-0.3.0-linux-x64.vsix
-check "run again: the Macs' packages are this run's" same again dsssl-0.3.0-darwin-x64.vsix
+check "run again: a package that hung is the one that hung" same lacking dsssl-0.3.0-linux-x64.vsix
+check "run again: the packages of the two are this run's" eval 'same again dsssl-0.3.0-darwin-arm64.vsix && same again dsssl-0.3.0-win32-arm64.vsix'
 check "run again: the notes lack nothing" says_not 'Not in this release'
 check "run again: not made the newest again" newest 1
 check "run again: only SHA256SUMS was replaced" eval '[ "$(sort -u "$S/gh/$TAG/replaced")" = SHA256SUMS ]'
@@ -173,10 +173,10 @@ check "run again: only SHA256SUMS was replaced" eval '[ "$(sort -u "$S/gh/$TAG/r
 fresh
 run_of unproved monday "$SYSTEMS" "$REST darwin-arm64"
 check "not proved: nothing is laid out" eval '! publish unproved'
-check "not proved: it says which" said 'darwin-x86_64 was not built and proved'
-check "not proved, with leave: laid out" publish unproved --without darwin-x86_64
-check "not proved, with leave: neither its archive nor its package" eval 'hangs_not "$(archive_of darwin-x86_64)" && hangs_not dsssl-0.3.0-darwin-x64.vsix'
-check "not proved, with leave: thirty-six files and SHA256SUMS" count 37
+check "not proved: it says which" said 'windows-arm64 was not built and proved'
+check "not proved, with leave: laid out" publish unproved --without windows-arm64
+check "not proved, with leave: neither its archive nor its package" eval 'hangs_not "$(archive_of windows-arm64)" && hangs_not dsssl-0.3.0-win32-arm64.vsix'
+check "not proved, with leave: thirty-two files and SHA256SUMS" count 33
 check "not proved, with leave: SHA256SUMS" sums_right
 # a proof of another archive than the one that lies here is none
 fresh
@@ -212,13 +212,13 @@ check "a damaged book in German: nothing is laid out" eval '! publish blurred &&
 run_of english monday "$SYSTEMS" "$SYSTEMS"
 rm "$S/run/english/dist/"*.de.pdf "$S/run/english/dist/"*.de.pdf.sha256
 check "no books in German: laid out" publish english
-check "no books in German: thirty-four files and SHA256SUMS" count 35
+check "no books in German: thirty files and SHA256SUMS" count 31
 check "no books in German: the notes do not name them" says_not 'the same three books'
 fresh
 run_of third monday "$SYSTEMS" "$SYSTEMS"
 for s in install user developer; do file "$S/run/third/dist" "dazzle-$TAG-$s.fr.pdf" "the book $s in French"; done
 check "a third language: laid out" publish third
-check "a third language: forty-six files and SHA256SUMS" count 47
+check "a third language: forty-two files and SHA256SUMS" count 43
 check "a third language: SHA256SUMS" sums_right
 check "a third language: the notes name both" eval 'says "the same three books in German" && says "the same three books in the language .fr."'
 
@@ -235,7 +235,7 @@ check "broken off: out and the newest" eval 'is prerelease false && newest 1'
 
 # ---- 9. what cannot be
 fresh
-check "handed in to no release: refused" eval '! publish macs --only darwin-arm64 && said "there is no release $TAG to hand darwin-arm64 in to"'
+check "handed in to no release: refused" eval '! publish late --only darwin-arm64 && said "there is no release $TAG to hand darwin-arm64 in to"'
 check "a tag of another commit: refused" eval '! "$ROOT/tools/release-publish.sh" --tag 2026-01-31-7654321 --commit "$SHA" --repository "$REPO" "$S/run/green/dist" "$S/run/green/proofs" > "$S/run/publish.out" 2>&1 && said "is not of the commit 0123abc"'
 run_of nothing monday "" ""
 check "no system at all: refused" eval '! publish nothing --without "$SYSTEMS" && said "no system was built and proved" && [ ! -d "$S/gh/$TAG" ]'
@@ -246,23 +246,20 @@ plan() { RELEASE_DAY=2026-01-31 RELEASE_COMMIT=0123abc "$ROOT/tools/release-plan
 planned() { grep -q -x -- "$1" "$S/run/plan.out"; }
 legs() { [ "$(sed -n "s/^$1=//p" "$S/run/plan.out" | grep -o '"system":"[a-z0-9_-]*"' | sed 's/"system":"//; s/"//' | tr '\n' ' ')" = "$2 " ]; }
 check "plan, everything: goes" plan
-check "plan, everything: the release, whole, both Macs" eval 'planned "tag=$TAG" && planned whole=true && planned arm64=archive && planned intel=true && planned linux=true && planned windows=true'
-check "plan, everything: six proofs" legs proofs "$SYSTEMS"
+check "plan, everything: the release, whole, every leg" eval 'planned "tag=$TAG" && planned whole=true && planned darwin=true && planned linux=true && planned windows=true'
+check "plan, everything: five proofs" legs proofs "$SYSTEMS"
 check "plan, everything: the legs" eval 'legs linux_legs "linux-x86_64 linux-aarch64" && legs windows_legs "windows-x86_64 windows-arm64"'
-check "plan, the Intel Mac alone: goes" plan --only darwin-x86_64
-check "plan, the Intel Mac alone: Apple silicon for its profiles" eval 'planned whole=false && planned arm64=profiles && planned intel=true && planned linux=false && planned windows=false'
-check "plan, the Intel Mac alone: one proof" legs proofs darwin-x86_64
-check "plan, Apple silicon alone: goes" plan --only darwin-arm64
-check "plan, Apple silicon alone: its archive, no Intel" eval 'planned arm64=archive && planned intel=false'
+check "plan, the Mac alone: goes" plan --only darwin-arm64
+check "plan, the Mac alone: its leg and no other" eval 'planned whole=false && planned darwin=true && planned linux=false && planned windows=false'
+check "plan, the Mac alone: one proof" legs proofs darwin-arm64
 check "plan, two systems: goes" plan --only "windows-arm64 linux-aarch64"
-check "plan, two systems: their legs alone" eval 'planned arm64=no && legs linux_legs linux-aarch64 && legs windows_legs windows-arm64 && legs proofs "linux-aarch64 windows-arm64"'
+check "plan, two systems: their legs alone" eval 'planned darwin=false && legs linux_legs linux-aarch64 && legs windows_legs windows-arm64 && legs proofs "linux-aarch64 windows-arm64"'
 check "plan, two systems: said in the order of the list" planned "systems=linux-aarch64 windows-arm64"
 check "plan, a name that is no system: refused" eval '! plan --only macos && grep -q "is no system" "$S/run/plan.err"'
 check "plan, the same in without: refused" eval '! plan --without darwin'
-check "plan, leave for Apple silicon alone: refused" eval '! plan --without darwin-arm64 && grep -q "name both" "$S/run/plan.err"'
-check "plan, leave for both Macs: goes" plan --without "darwin-x86_64 darwin-arm64"
-check "plan, leave for the Intel Mac alone: goes" plan --without darwin-x86_64
-check "plan, Apple silicon alone and leave for it: goes" plan --only darwin-arm64 --without darwin-arm64
+check "plan, leave for one system: goes" plan --without darwin-arm64
+check "plan, leave for two: goes" plan --without "windows-arm64 darwin-arm64"
+check "plan, the Mac alone and leave for it: goes" plan --only darwin-arm64 --without darwin-arm64
 fresh
 check "plan, handing in to no release: refused" eval '! plan --only darwin-arm64 --publish --repository "$REPO" && grep -q "there is no release $TAG" "$S/run/plan.err"'
 mkdir -p "$A"; echo false > "$S/gh/$TAG/prerelease"

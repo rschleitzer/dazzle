@@ -665,7 +665,7 @@ rebuilds nothing, and only a clean build is a correct one.)
 
 A [release](https://github.com/rschleitzer/dazzle/releases) holds the three
 programs -- `dazzle`, `onsgmls` and `dssslls`, the language server -- built
-and ready to run, for six systems. One line fetches them and puts them under
+and ready to run, for five systems. One line fetches them and puts them under
 one directory of yours.
 
 macOS and Linux:
@@ -683,11 +683,15 @@ irm https://raw.githubusercontent.com/rschleitzer/dazzle/main/install.ps1 | iex
 | system | archive of a release |
 |---|---|
 | macOS 26 on Apple silicon | `dazzle-<day>-<commit>-darwin-arm64.tar.gz` |
-| macOS 15 and newer on Intel | `...-darwin-x86_64.tar.gz` |
 | Linux on x86-64, glibc 2.34 and newer (RHEL 9, Debian 12, Ubuntu 22.04 ...) | `...-linux-x86_64.tar.gz` |
 | Linux on arm64, the same | `...-linux-aarch64.tar.gz` |
 | Windows 10 and newer on x64 | `...-windows-x86_64.zip` |
 | Windows 11 on arm64 | `...-windows-arm64.zip` |
+
+The release
+[2026-12-29-8252935](https://github.com/rschleitzer/dazzle/releases/tag/2026-12-29-8252935)
+was the last with programs for Macs with an Intel processor. There the script
+says so, and the line that installs that one (`--version`, below).
 
 The scripts take the archive of the newest release for the machine they run
 on, hold it against the SHA-256 published beside it, start the engine once
@@ -838,22 +842,18 @@ page, `tools/release-vsix.sh` the packages of the extension from the
 archives, `tools/release-book.sh` the three books, in English and in
 every other language the tree has a set in (`book/dazzle-book.de.xml`: the
 files say the language before their ending, and a release has all three
-books of a language or is not laid out). The workflow builds on six
+books of a language or is not laid out). The workflow builds on five
 runners, the two for Linux in a container of the oldest system promised
 (AlmaLinux 9: the programs ask for no newer C library than its 2.34). The
-archive for the Intel Mac is built with the profiles the leg for Apple
-silicon trained (`RELEASE_PROFILES`): no LLVM 21 is to be had for that
-system any more, and the compiler's code before a processor is chosen is
-the same for both in all but a few functions -- those are built without
-their counts, and the archive's `VERSION` says how many. The books of a
-release are set on Linux, in the Liberation fonts, which have the widths of
+books of a release are set on Linux, in the Liberation fonts, which have the widths of
 the Times New Roman, Arial and Courier New they are set in on a Mac. The
 workflow then proves each archive where nothing was built: on a second runner of
 its system, with the installation script and the archive alone
 (`tests/release/proof.mjs` -- the first chapter of the book command by
 command, the language server as an editor starts it, the script's help as
-a file and through a pipe, a second installation at another place, and
-everything taken away again).
+a file and through a pipe, a second installation at another place, what the
+script says on a Mac with an Intel processor, and everything taken away
+again).
 
 Two more scripts say what a run of the workflow builds and lay a release
 out, `tools/release-plan.sh` and `tools/release-publish.sh`;
@@ -862,14 +862,13 @@ that keeps a release as a directory, and the workflow runs it first. What
 is laid out is what was proved, and nothing is published unless all of it
 is there -- with one way around that, for the machine that is not to be
 had. GitHub gives up a job no runner took after a quarter of an hour, and
-for macOS on Apple silicon that happens; the Intel Mac's leg then has no
-profiles either. Such a leg fails alone, and a release gets out one of
-three ways:
+for macOS on Apple silicon that happens. Such a leg fails alone, and a
+release gets out one of three ways:
 
 ```sh
 gh run rerun <run> --failed                    # when a runner is to be had: what was built is kept three days
-gh workflow run release -f publish=true -f without="darwin-arm64 darwin-x86_64"
-gh workflow run release --ref <tag> -f only="darwin-arm64 darwin-x86_64" -f publish=true
+gh workflow run release -f publish=true -f without=darwin-arm64
+gh workflow run release --ref <tag> -f only=darwin-arm64 -f publish=true
 ```
 
 `without` names systems a release may go out without: it is laid out with
@@ -882,8 +881,7 @@ the failed jobs of the first run, run again. A file that hangs on a
 release that is out is never replaced: a system handed in adds its archive
 and its package of the extension, and `SHA256SUMS` is written anew from
 everything that hangs there, each file fetched back and held against its
-checksum. (`only=darwin-x86_64` has the leg for Apple silicon run too, for
-its profiles alone.)
+checksum.
 
 The profile makes the programs what they are, and it is of the Scaly
 repository as it was when the leg ran: the `VERSION` of an archive names
@@ -1256,7 +1254,7 @@ scaly build packages/dssslls/$(tools/version.sh dssslls)/programs/dssslls.scaly 
 ```
 
 Neither needs building to be used. The extension is a package for each of
-the six systems, with that system's `dssslls` and `dazzle` in it, and it is
+the five systems, with that system's `dssslls` and `dazzle` in it, and it is
 installed from scaly.io, where the packages of the newest release lie under
 names that stay:
 
@@ -1268,9 +1266,8 @@ curl -fLO https://scaly.io/downloads/dsssl-vscode-<target>.vsix && code --instal
 iwr https://scaly.io/downloads/dsssl-vscode-<target>.vsix -OutFile dsssl-vscode-<target>.vsix; code --install-extension dsssl-vscode-<target>.vsix
 ```
 
-The target is `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
-`win32-x64` or `win32-arm64`; `dsssl-vscode.vsix`, without one, has no
-program in it and starts the `dssslls` and the `dazzle` of the search path.
+The target is `darwin-arm64`, `linux-x64`, `linux-arm64`, `win32-x64` or
+`win32-arm64`; `dsssl-vscode.vsix`, without one, has no program in it and starts the `dssslls` and the `dazzle` of the search path.
 `https://scaly.io/downloads/dsssl-vscode.txt` names the release the packages
 are of, and <https://scaly.io/dazzle/vscode/> says all of it system by
 system. The same files hang on every

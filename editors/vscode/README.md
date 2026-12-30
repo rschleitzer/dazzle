@@ -15,9 +15,8 @@ the engine of that system in it:
 
     code --install-extension dsssl-<version>-<target>.vsix
 
-`<target>` is `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`,
-`win32-x64` or `win32-arm64`. Nothing else is needed. `dsssl-<version>.vsix`
-is the package without a program, for any other system: it starts the
+`<target>` is `darwin-arm64`, `linux-x64`, `linux-arm64`, `win32-x64` or
+`win32-arm64`. Nothing else is needed. `dsssl-<version>.vsix` is the package without a program, for any other system: it starts the
 `dssslls` and the `dazzle` of the PATH. The programs are not signed; the
 README of the repository says under "Install" what that means.
 

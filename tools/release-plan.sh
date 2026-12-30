@@ -9,23 +9,16 @@
 #               try them, or with --publish to hand them in to the release
 #               of this commit, which must be there then (asked with gh)
 #   --without   systems a release may be laid out without: only held
-#               against the list here, tools/release-publish.sh acts on it.
-#               Leave for darwin-arm64 is asked with leave for
-#               darwin-x86_64, whose leg borrows that leg's profiles
+#               against the list here, tools/release-publish.sh acts on it
 #
-# The systems: darwin-arm64 darwin-x86_64 linux-x86_64 linux-aarch64
-# windows-x86_64 windows-arm64.
+# The systems: darwin-arm64 linux-x86_64 linux-aarch64 windows-x86_64
+# windows-arm64.
 #
 # It writes lines name=value, as a workflow takes the outputs of a step:
 #   tag            <day>-<commit>
 #   whole          true -- everything; false -- the systems of --only alone
 #   systems        the systems of this run
-#   arm64          archive -- the leg for Apple silicon builds its archive;
-#                  profiles -- it runs for its profiles alone, which the
-#                  Intel Mac's leg builds with (that leg was asked for and
-#                  this one was not: its archive is not handed on);
-#                  no -- it does not run
-#   intel          true, false: the Intel Mac's leg
+#   darwin         true, false: the leg of the Mac
 #   linux          true, false, and linux_legs: the matrix of those legs
 #   windows        true, false, and windows_legs
 #   proofs         the matrix of the proofs: one for each system of this run
@@ -34,7 +27,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-SYSTEMS="darwin-arm64 darwin-x86_64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
+SYSTEMS="darwin-arm64 linux-x86_64 linux-aarch64 windows-x86_64 windows-arm64"
 ONLY=""; WITHOUT=""; PUBLISH=""; REPOSITORY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,17 +48,6 @@ TAG="$DAY-$COMMIT"
 
 wanted() { [ -z "$ONLY" ] || case " $ONLY " in *" $1 "*) true ;; *) false ;; esac; }
 
-# The Intel Mac's leg builds with the profiles of the leg for Apple silicon:
-# where that one does not pass, this one is not started. Leave to go without
-# the one is of no use without leave for the other, and a run that learns
-# so at its end has built everything for nothing.
-if wanted darwin-x86_64; then
-  case " $WITHOUT " in
-    *" darwin-x86_64 "*) ;;
-    *" darwin-arm64 "*) echo "release-plan: FAIL — without darwin-arm64 there are no profiles for darwin-x86_64 either: name both, without=\"darwin-arm64 darwin-x86_64\" (each is still laid out where it is built and proved)" >&2; exit 1 ;;
-  esac
-fi
-
 # a system handed in needs a release to be handed in to
 if [ -n "$ONLY" ] && [ -n "$PUBLISH" ]; then
   [ -n "$REPOSITORY" ] || { echo "release-plan: FAIL — --publish needs --repository" >&2; exit 1; }
@@ -76,7 +58,6 @@ fi
 runner_of() {
   case "$1" in
     darwin-arm64)   echo macos-26 ;;
-    darwin-x86_64)  echo macos-15-intel ;;
     linux-x86_64)   echo ubuntu-24.04 ;;
     linux-aarch64)  echo ubuntu-24.04-arm ;;
     windows-x86_64) echo windows-2025 ;;
@@ -105,14 +86,10 @@ any() { local s; for s in "$@"; do if wanted "$s"; then echo true; return; fi; d
 systems=""
 for s in $SYSTEMS; do if wanted "$s"; then systems="$systems${systems:+ }$s"; fi; done
 
-arm64=no
-if wanted darwin-arm64; then arm64=archive; elif wanted darwin-x86_64; then arm64=profiles; fi
-
 echo "tag=$TAG"
 if [ -z "$ONLY" ]; then echo "whole=true"; else echo "whole=false"; fi
 echo "systems=$systems"
-echo "arm64=$arm64"
-echo "intel=$(any darwin-x86_64)"
+echo "darwin=$(any darwin-arm64)"
 echo "linux=$(any linux-x86_64 linux-aarch64)"
 echo "linux_legs=$(matrix linux-x86_64 linux-aarch64)"
 echo "windows=$(any windows-x86_64 windows-arm64)"
