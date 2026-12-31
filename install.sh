@@ -66,7 +66,9 @@ LAST_INTEL="2026-12-29-8252935"     # the last release with programs for Macs wi
 # fetch <url> <file>
 fetch() {
   if command -v curl > /dev/null 2>&1; then
-    curl -fsSL --retry 3 -o "$2" "$1"
+    # (there are curls that say 0 of a file that is not there when they
+    # were told to try again: what came is asked too)
+    curl -fsSL --retry 3 -o "$2" "$1" && [ -s "$2" ]
   elif command -v wget > /dev/null 2>&1; then
     wget -q -O "$2" "$1"
   else
